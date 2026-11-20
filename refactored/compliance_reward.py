@@ -30,7 +30,7 @@ from petsc4py import PETSc
 from scipy.sparse import csr_matrix
 
 from frequency_sweep import assemble_dynamic_operators
-from insertion_loss import band_insertion_loss_radiated_db
+from insertion_loss import band_insertion_loss_radiated_db, penalized_power_reduction
 from point_coupling import locate_target_cell_degrees_of_freedom
 from probe import build_interpolation_matrix
 from radiation import build_radiation_points, radiation_resistance_matrix
@@ -249,3 +249,18 @@ def band_insertion_loss_of_layout(precompute, state, stiffness, mass, gamma=0.0,
     insertion_loss_db = band_insertion_loss_radiated_db(precompute.f_values, precompute.radiated_power_bare,
                                                         radiated_power, band_hz[0], band_hz[1])
     return insertion_loss_db, radiated_power
+
+
+def penalized_reduction_of_layout(precompute, state, stiffness, mass, gamma=0.0, band_hz=(1000.0, 1300.0),
+                                  harm_weight=1.0, normalize_full=False):
+    """Dylan's sign-aware reward insertion_loss.penalized_power_reduction on the fast-path P(f):
+    R = (int max(Delta, 0) df - harm_weight * int max(-Delta, 0) df) / int P_bare df over band_hz,
+    Delta = P_bare - P. harm_weight (lam in insertion_loss.py, >= 1) weights the frequencies where the
+    resonators increase the power; harm_weight = 1 gives R = 1 - int P / int P_bare, the linear form of the band
+    IL (IL = -10 log10(1 - R)). Default 1 here (insertion_loss.py defaults to 2) until the reward is settled.
+    normalize_full: normalize by int P_bare over the whole precompute grid instead of the band.
+    Returns (R, P(f))."""
+    radiated_power = radiated_power_of_layout(precompute, state, stiffness, mass, gamma)
+    reward = penalized_power_reduction(precompute.f_values, precompute.radiated_power_bare, radiated_power,
+                                       band_hz[0], band_hz[1], lam=harm_weight, normalize_full=normalize_full)
+    return reward, radiated_power

@@ -8,6 +8,7 @@ Checks (layouts are bit strings over the sites, index i * n_y + j as in vamm_gri
   1 empty layout: IL = 0 exactly; precompute P_bare vs FE bare sweep
   2 all 100, 3 single resonator, 4/5 two random layouts, 6 transpose of layout 4 (x <-> y symmetry),
   7 layout 4 tuned to 600 Hz, 8 layout 5 with random per-resonator f_r, mass and gamma
+  9 penalized reward (penalized_power_reduction) on the fast path vs FE, lam = 1 and 2
 Errors: max relative error of P(f) on the grid and the band-IL difference in dB.
 
 Run in fenicsx-env-complex:  MPLBACKEND=Agg python -u validate_compliance_reward.py [--quick]
@@ -26,11 +27,11 @@ from point_coupling import create_vamm_list_and_assign_indices, compute_phi_and_
 from frequency_sweep import frequency_sweep_plate
 from probe import mobility_at_probes
 from radiation import build_radiation_points, radiated_power
-from insertion_loss import band_insertion_loss_radiated_db
+from insertion_loss import band_insertion_loss_radiated_db, penalized_power_reduction
 from sweep_cache import (CACHE_DIR, make_cache_key, get_or_compute_sweep, get_or_compute_radiated_power,
                          get_or_compute_compliance_precompute)
 from compliance_reward import (precompute_compliance, restrict_to_frequencies, radiated_power_of_layout,
-                               band_insertion_loss_of_layout)
+                               band_insertion_loss_of_layout, penalized_reduction_of_layout)
 
 BAND_HZ = (1000.0, 1300.0)
 RESONATOR_GAMMA = 0.02          # smallest gamma in the problem: sets the resonance width gamma * f
@@ -184,6 +185,7 @@ def main():
           f"max rel. error {bare_error:.2e}", flush=True)
 
     results = {}
+    powers = {}
     for label, state, stiffness, mass, gamma in cases:
         vamm_list = vamm_list_from_parameters(state, site_positions, stiffness, mass, gamma)
         power_fe, wall_time = fe_radiated_power(setup, reward_grid, vamm_list, radiation_points)
@@ -191,6 +193,7 @@ def main():
         il_fe = band_insertion_loss_radiated_db(reward_grid, power_bare_fe, power_fe, *BAND_HZ)
         power_error = np.max(np.abs(power_fast - power_fe) / power_fe)
         results[label] = (il_fast, il_fe)
+        powers[label] = power_fe
         timing_note = f", FE sweep + radiation {wall_time / 60:.1f} min" if wall_time is not None else " (FE cached)"
         print(f"[2-8] {label:32s}: IL fast {il_fast:+.8f} dB, FE {il_fe:+.8f} dB, |dIL| {abs(il_fast - il_fe):.1e} dB,"
               f" max rel. P error {power_error:.1e}{timing_note}", flush=True)
@@ -198,6 +201,24 @@ def main():
     il_a, il_a_fe = results[cases[2][0]]
     il_t, il_t_fe = results["transpose of A"]
     print(f"[6] symmetry: fast IL(A) - IL(A^T) = {il_a - il_t:.1e} dB, FE {il_a_fe - il_t_fe:.1e} dB")
+
+    # --- 9 penalized reward (insertion_loss.penalized_power_reduction) on the fast path ---
+    print("[9] penalized reward R: fast path vs FE P(f), and R(harm_weight=1) vs 1 - 10^(-IL/10):")
+    for label, state, stiffness, mass, gamma in cases:
+        il_fast, _ = results[label]
+        row = []
+        for harm_weight in (1.0, 2.0):
+            reward_fast, _ = penalized_reduction_of_layout(precompute, state, stiffness, mass, gamma, BAND_HZ,
+                                                           harm_weight=harm_weight)
+            reward_fe = penalized_power_reduction(reward_grid, power_bare_fe, powers[label], *BAND_HZ,
+                                                  lam=harm_weight)
+            row.append(f"lam {harm_weight:g}: R {reward_fast:+.6f} (|fast - FE| {abs(reward_fast - reward_fe):.1e})")
+            if harm_weight == 1.0:
+                row.append(f"linear-IL check {abs(reward_fast - (1 - 10 ** (-il_fast / 10))):.1e}")
+        print(f"    {label:32s}: " + ", ".join(row))
+    empty_reward, _ = penalized_reduction_of_layout(precompute, np.zeros(number_of_sites, dtype=int),
+                                                    stiffness_1200, mass_025, RESONATOR_GAMMA, BAND_HZ)
+    print(f"    empty layout: R = {empty_reward!r} (exact zero: {empty_reward == 0.0})")
 
     # --- time per layout (fast path) ---
     for density in (0.1, 0.5, 1.0):
