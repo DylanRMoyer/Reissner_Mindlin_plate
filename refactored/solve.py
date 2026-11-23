@@ -22,7 +22,8 @@ def assemble_plate_matrix(a, bcs, diag_value=1.0):
 def solve_evp(
         domain, function_space, problem, bcs, vamm_list=None,
         phi_list=None, global_dofs_parent_list=None, eigenmode_number: int = 6, target_hz: float = 0.0,
-        validate_augmentation=True, ncv_factor: int = 2, shear_quadrature_degree: int | None = None):
+        validate_augmentation=True, ncv_factor: int = 2, shear_quadrature_degree: int | None = None,
+        shift_at_target: bool = False):
     # shear_quadrature_degree: None keeps the reduced 2x2 shear rule (old results); 4 = full 3x3 Gauss, which removes
     # the spurious hourglass mode of Lagrange Q2 (see theory_notes_tex/hourglass_mode.tex)
     m, _, a = define_weak_form(function_space, problem, shear_quadrature_degree=shear_quadrature_degree)
@@ -51,7 +52,10 @@ def solve_evp(
 
     st = eps.getST()
     st.setType(SLEPc.ST.Type.SINVERT)
-    st.setShift(0.0)  # target near zero -- lowest frequencies
+    # target near zero -- lowest frequencies. The explicit shift overrides the target for the shift-invert, so a
+    # nonzero target_hz only reorders the result. shift_at_target=True puts the shift at the target instead
+    # (modes around target_hz); the default keeps the old behavior and results.
+    st.setShift((2 * np.pi * target_hz) ** 2 if shift_at_target else 0.0)
 
     eps.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_MAGNITUDE)
     eps.setTarget((2*np.pi*target_hz)**2)
