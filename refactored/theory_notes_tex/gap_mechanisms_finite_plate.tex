@@ -7,7 +7,7 @@
 % Requires: amsmath, amssymb, xcolor. The macros \fixed and \corr are defined
 % below with \providecommand, so this file works in any main file that loads
 % xcolor (a main file may define its own versions first).
-% Include in the main file with  \include{gap_mechanisms_finite_plate}
+% Include in the main file with  \input{gap_mechanisms_finite_plate}
 % =====================================================================
 
 \providecommand{\fixed}[1]{{\color{blue!70!black}#1}}
@@ -85,13 +85,17 @@ Evaluating the superposition at $\mathbf{x}_j$ then gives us
 \end{equation}
 Insert $F_k = Z_k w_k$ (see equ.~\eqref{eq:zc_condition}) to find
 \begin{equation}
-  \boxed{\;(I - CZ)\,\mathbf{w} = \mathbf{w}^0\;}
+  \boxed{\;w_j - \sum_{k \in A} C_{jk} Z_k\, w_k = w_j^0 \qquad (j \in A)\;}
   \label{eq:attachment_point_system}
 \end{equation}
-where $\mathbf{w} := (w_k)_{k \in A}$ collects the plate deflections at the
-attachment points, $\mathbf{w}^0$ the bare deflections there,
-$Z := \operatorname{diag}(Z_k)$ holds the resonator impedances, and all indices
-$j, k$ run over $A$.
+where $w_k$ is the plate deflection at attachment point $\mathbf{x}_k$, $w_j^0$
+the bare deflection at $\mathbf{x}_j$ and $Z_k$ the impedance of resonator $k$.
+$C_{jk}$ are the full compliance entries for $j, k \in A$, off-diagonals
+included: the resonators couple to each other through the plate. These are
+$|A|$ linear equations for the $|A|$ unknowns $w_k$. If a matrix name is
+needed, we write $C^{(A)} := (C_{jk})_{j,k \in A}$ (``$C$ restricted to $A$'')
+and $Z^{(A)} := \operatorname{diag}(Z_k)_{k \in A}$, so that
+$(I - C^{(A)}Z^{(A)})\,w^{(A)} = w^{0,(A)}$.
 
 \section{Comparison with the unit cell}
 
