@@ -219,7 +219,8 @@ def frequency_sweep_plate(
         excitation: str = "force",
         shaker_config = None,
         factorization_package = None,
-        shear_quadrature_degree = None):
+        shear_quadrature_degree = None,
+        rhs_builder = None):
 
     """
     Builds the damped/undamped dynamic-stiffness form (see
@@ -278,7 +279,9 @@ def frequency_sweep_plate(
     else:
         K_aug, M_aug, n_plate = K_plate, M_plate, K_plate.getSize()[0]
 
-    rhs_builder = build_rhs_builder(excitation, domain, function_space, bcs, shaker_config)
+    # rhs_builder (optional): custom load, e.g. line_load.make_line_load_rhs_builder; None = shaker / motion as before
+    if rhs_builder is None:
+        rhs_builder = build_rhs_builder(excitation, domain, function_space, bcs, shaker_config)
 
     if compute_max_metric:
         if free_plate:

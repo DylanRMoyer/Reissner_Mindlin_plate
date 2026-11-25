@@ -111,9 +111,13 @@ def real_times_complex(real_matrix, complex_matrix):
 
 # --- Precompute ---
 
-def precompute_compliance(setup, frequency_grid, site_positions, factorization_package="mumps", verbose=True):
+def precompute_compliance(setup, frequency_grid, site_positions, factorization_package="mumps", verbose=True,
+                          excitation_load_vector=None):
     """Per frequency of frequency_grid: P_bare, w0_k, r, C, Q for the given sites (see the module docstring).
     setup: parameter_study.FinitePlateSetup (plate, mesh, shaker, gamma_plate, shear rule); free plate only.
+    excitation_load_vector: optional plate-sized load vector f_s (parent numbering) replacing the point shaker, e.g.
+    line_load.build_line_load_vector; None keeps the shaker of setup.shaker_config (old results unchanged). Only
+    w0, r and P_bare depend on it; C and Q do not.
     Returns (CompliancePrecompute, timings dict)."""
     if not setup.free_plate or setup.excitation != "force":
         raise NotImplementedError("compliance precompute supports the free, force-driven plate only")
@@ -128,11 +132,17 @@ def precompute_compliance(setup, frequency_grid, site_positions, factorization_p
     stiffness_plate, mass_plate = assemble_dynamic_operators(a=stiffness_form, m=mass_form, bcs=[],
                                                              domain=setup.domain, gamma=setup.gamma_plate)
     site_load_matrix = build_point_load_matrix(setup.domain, setup.function_space, site_positions)
-    shaker_load = build_point_load_matrix(setup.domain, setup.function_space,
-                                          [(setup.shaker_config.x, setup.shaker_config.y)],
-                                          amplitudes=[setup.shaker_config.force_amplitude])
-    # column 0 = shaker, columns 1.. = sites
-    right_hand_sides = np.hstack([shaker_load.toarray(), site_load_matrix.toarray()]).astype(complex)
+    if excitation_load_vector is None:
+        excitation_column = build_point_load_matrix(setup.domain, setup.function_space,
+                                                    [(setup.shaker_config.x, setup.shaker_config.y)],
+                                                    amplitudes=[setup.shaker_config.force_amplitude]).toarray()
+    else:
+        excitation_column = np.asarray(excitation_load_vector, dtype=complex).reshape(-1, 1)
+        if excitation_column.shape[0] != site_load_matrix.shape[0]:
+            raise ValueError(f"excitation_load_vector has {excitation_column.shape[0]} entries, the plate "
+                             f"{site_load_matrix.shape[0]} DOFs")
+    # column 0 = excitation (shaker or e.g. line load), columns 1.. = sites
+    right_hand_sides = np.hstack([excitation_column, site_load_matrix.toarray()]).astype(complex)
     interpolation, piston_area, distances = build_radiation_interpolation(
         setup.domain, setup.function_space, setup.plate_config)
     timings["setup_s"] = time.perf_counter() - start
