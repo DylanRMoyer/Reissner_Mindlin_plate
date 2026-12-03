@@ -1,0 +1,167 @@
+% =====================================================================
+% Gap mechanisms, Chapter 5: Reward function
+% Transcription of Dylan's handwritten notes (three pages), Nov/Dec 2026.
+% Sections 5.1-5.2: first approach (corrections of the first iteration are
+% integrated into the text). Section 5.3: alternative approach (per-excitation
+% reward), written after the literature search.
+% Corrections of the handwritten text: corrected text in blue (\fixed),
+% explanation in a red margin note (\corr). Crossed-out text is omitted.
+% Requires: amsmath, amssymb, xcolor. The macros \fixed and \corr are defined
+% below with \providecommand, so this file works in any main file that loads
+% xcolor (a main file may define its own versions first).
+% Include in the main file with  \input{gap_mechanisms_reward_function}
+% =====================================================================
+
+\providecommand{\fixed}[1]{{\color{blue!70!black}#1}}
+\providecommand{\corr}[1]{\marginpar{\raggedright\footnotesize\color{red!70!black}#1}}
+
+\chapter{Reward function}
+\label{ch:reward_function}
+
+\section{Definitions}
+\label{sec:reward_definitions}
+
+The reward function proposed below is a functional of the radiated power per
+frequency $P(f)$ on the precomputed frequency grid, so on its own it is
+computationally cheap. We define
+\begin{itemize}
+  \item $f_i$ ($i = 1, \dots, N$) the frequency grid and $\Delta_i$ the
+        corresponding trapezoidal weights (trapezoidal as the frequencies are
+        not uniformly spaced),
+  \item $A$ the layout, the set of occupied sites $A \subseteq \{1, \dots, 100\}$,
+        equivalently the bit string $(a_1, a_2, \dots, a_{100})$, $a_i \in \{0, 1\}$,
+        with $a_i = 1 \Leftrightarrow i \in A$, with parameters $m_k$,
+        $k_{s,k}$, $\gamma_{s,k}$ ($k \in A$),
+  \item $\mathcal{E}$ the set of driving points, $N_e = |\mathcal{E}|$,
+  \item $P_X^{(e)}(f)$ the radiated power for drive point $e$ at frequency $f$,
+        where $X$ can mean
+        \begin{itemize}
+          \item $X = 0$: bare plate,
+          \item $X = A$: layout $A$,
+          \item $X = (A, M)$: the same layout as $A$ carrying rigid masses
+                $Z_k = m_k \lambda$,
+        \end{itemize}
+  \item $B$: a frequency band, \quad $G$: the guard bands, \quad
+        $T$: the target bands, \quad $b$: one band.
+\end{itemize}
+
+\section{Excitation-averaged band energy}
+\label{sec:reward_averaged_energy}
+
+We then define the excitation-averaged band energy (uncorrelated points of
+equal strength):
+\begin{equation}
+  \bar{E}_X(B) := \frac{1}{N_e} \sum_{e \in \mathcal{E}} \sum_{f_i \in B}
+                  \Delta_i \, P_X^{(e)}(f_i)
+  \label{eq:band_energy}
+\end{equation}
+and the resulting band insertion loss (in dB) for layout $A$ as
+\begin{equation}
+  \mathrm{IL}_B(A) := 10 \log_{10} \frac{\bar{E}_0(B)}{\bar{E}_A(B)} .
+  \label{eq:band_insertion_loss}
+\end{equation}
+For configuration $X$ we define
+\begin{equation}
+  \eta_X(B) := \frac{\bar{E}_X(B)}{\bar{E}_{\mathrm{in},X}(B)} ,
+  \quad\text{where}\quad
+  \bar{E}_{\mathrm{in},X}(B)
+  = \frac{1}{N_e} \sum_{e \in \mathcal{E}} \sum_{f_i \in B}
+    \Delta_i \, P_{\mathrm{in},X}^{(e)}(f_i)
+\end{equation}
+is the injected band energy into the plate (plate plus resonators: the
+resonators dissipate part of it). With
+$\bar{E}_X(B) = \eta_X(B)\, \bar{E}_{\mathrm{in},X}(B)$ we get
+\begin{align}
+  \mathrm{IL}_B(A)
+  &= 10 \log_{10} \frac{\eta_0 \, \bar{E}_{\mathrm{in},0}(B)}{\eta_A \, \bar{E}_{\mathrm{in},A}(B)}
+   = 10 \log_{10} \frac{\bar{E}_{\mathrm{in},0}(B)}{\bar{E}_{\mathrm{in},A}(B)}
+    + 10 \log_{10} \frac{\eta_0}{\eta_A} \nonumber \\
+  &=: \mathrm{IL}_{B,\mathrm{in}}(A) + \mathrm{IL}_{B,\mathrm{rad}}(A) ,
+  \label{eq:il_split}
+\end{align}
+dividing up the insertion loss into the change in the injected energy (in dB)
+and the change of the radiated fraction of that injected energy (in dB).
+
+The reward function is then the excitation-averaged IL over a fixed target
+band $T$ minus a dB-scale penalty for any guard band $b \in G$ that gets louder:
+\begin{equation}
+  J(A) := \mathrm{IL}_T(A) - \lambda_h \sum_{b \in G} w_b \,
+          \max\bigl(0, \, -\mathrm{IL}_b(A) - \tau\bigr) ,
+  \label{eq:reward_function}
+\end{equation}
+where $w_b$ are band weights, uniform by default, that can be e.g.\
+A-weighted if needed, $\tau \approx 1$\,dB (default) a tolerance so mode shifts
+and grid noise are not punished, and $\lambda_h$ the scalar factor of reward
+lost per dB of excess amplification.
+
+For a mass-equivalent baseline we use instead the equal-mass IL
+\begin{align}
+  \mathrm{IL}_B^{(m)}(A)
+  &:= 10 \log_{10} \frac{\bar{E}_{(A,M)}(B)}{\bar{E}_A(B)}
+   = 10 \log_{10} \left( \frac{\bar{E}_{(A,M)}(B)}{\bar{E}_A(B)} \cdot
+     \frac{\bar{E}_0(B)}{\bar{E}_0(B)} \right) \nonumber \\
+  &= \mathrm{IL}_B(A) - 10 \log_{10} \frac{\bar{E}_0(B)}{\bar{E}_{(A,M)}(B)}
+   =: \mathrm{IL}_B(A) - \mathrm{IL}_B^{M}(A) .
+  \label{eq:equal_mass_il}
+\end{align}
+
+\section{Alternative reward function approach}
+\label{sec:reward_per_excitation}
+
+Define the band power per excitation as
+\begin{equation}
+  E_X^{(e)}(B) := \sum_{f_i \in B} \Delta_i \, P_X^{(e)}(f_i)
+  \label{eq:band_power_per_excitation}
+\end{equation}
+and the resulting band insertion loss in dB for layout $A$ as
+\begin{equation}
+  \mathrm{IL}_B^{(e)}\fixed{(A)} := 10 \log_{10}
+  \left( \frac{E_0^{(e)}(B)}{E_A^{(e)}(B)} \right) .
+  \label{eq:band_insertion_loss_per_excitation}
+\end{equation}%
+\corr{Handwritten without the argument $(A)$; added as in the rest of the chapter.}
+For configuration $X$ we define
+\begin{equation}
+  \eta_X^{(e)}(B) := \frac{E_X^{(e)}(B)}{E_{\mathrm{in},X}^{(e)}(B)} ,
+  \quad\text{where}\quad
+  E_{\mathrm{in},X}^{(e)}(B) = \sum_{f_i \in B} \fixed{\Delta_i} \,
+  P_{\mathrm{in},X}^{(e)}(f_i)
+\end{equation}%
+\corr{Handwritten: $\Delta_i(B)$ here, $\Delta_i$ in~\eqref{eq:band_power_per_excitation};
+unified to $\Delta_i$. If band-dependent weights are meant (half weight at the
+band edges), write $\Delta_i(B)$ in both.}
+is the injected band \fixed{power} into the plate (plate plus resonators: the
+resonators dissipate part of it).%
+\corr{Handwritten: ``energy''; changed to match ``band power'' above.}
+With $E_X^{(e)}(B) = \eta_X^{(e)}(B)\, E_{\mathrm{in},X}^{(e)}(B)$ we get
+\begin{equation}
+  \mathrm{IL}_B^{(e)}(A)
+  = 10 \log_{10} \frac{E_{\mathrm{in},0}^{(e)}(B)}{E_{\mathrm{in},A}^{\fixed{(e)}}(B)}
+    + 10 \log_{10} \frac{\eta_0^{(e)}(B)}{\eta_A^{(e)}(B)}
+  =: \mathrm{IL}_{B,\mathrm{in}}^{(e)}(A) + \mathrm{IL}_{B,\mathrm{rad}}^{(e)}(A) .
+  \label{eq:il_split_per_excitation}
+\end{equation}%
+\corr{Handwritten: $E_{\mathrm{in},A}(B)$ without $(e)$ in the denominator.}
+
+Define a per-excitation reward function
+\begin{equation}
+  J^{(e)}(A) := \mathrm{IL}_T^{(e)}(A) - \lambda_h \sum_{b \in T \cup G}
+                \max\bigl(0, \, -\mathrm{IL}_b^{(e)}(A) - \tau\bigr) ,
+  \label{eq:reward_per_excitation}
+\end{equation}
+where $\tau \approx 1$\,dB (default) is a tolerance so mode shifts and grid
+noise are not punished, and $\lambda_h$ the scalar factor of reward lost per
+dB of excess amplification.
+
+As to not encourage the simple placement as close to the excitation point as
+the grid allows, we average over random excitation points of equal
+strength\footnote{The set $\mathcal{E}$ is to be fixed \emph{before} any
+optimization begins, so as to ensure comparability.} to find the reward
+function for the optimization
+\begin{equation}
+  \bar{J}(A) := \frac{1}{N_e} \sum_{e \in \mathcal{E}} J^{(e)}(A) ,
+  \label{eq:reward_averaged}
+\end{equation}
+which is to be computed for any fixed number of resonators $N_A := |A|$.
+Note that any excitation points near or at nodal lines need to be handled with
+care.
