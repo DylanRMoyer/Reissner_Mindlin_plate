@@ -160,3 +160,25 @@ def get_or_compute_dispersion(path, compute, settings_blob=""):
     result = compute()
     save_dispersion(path, result, settings_blob)
     return result
+
+
+# --- Compliance precompute cache (AP2 reward: P_bare, w0_k, r, C, Q per frequency; see compliance_reward.py) ---
+
+def get_or_compute_compliance_precompute(path, compute, settings_blob=""):
+    """Load the CompliancePrecompute from 'path' if it exists, otherwise call compute() and save it. Same pattern
+    as get_or_compute_sweep. The key should contain plate, mesh, shaker, frequency grid, gamma_plate, element,
+    shear rule, site positions, air constants and a code version; not the resonator parameters (the precompute
+    does not depend on them). compute() returns (precompute, timings); on a cache hit the timings are None."""
+    import dataclasses as _dataclasses
+    from compliance_reward import CompliancePrecompute
+    path = Path(path)
+    if path.exists():
+        print(f"Loading cached compliance precompute: {path.name}")
+        with np.load(path, allow_pickle=False) as data:
+            return CompliancePrecompute(**{field.name: data[field.name]
+                                           for field in _dataclasses.fields(CompliancePrecompute)}), None
+    print(f"No cache at {path.name}; running compliance precompute ...")
+    precompute, timings = compute()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, settings=np.array(settings_blob), **_dataclasses.asdict(precompute))
+    return precompute, timings

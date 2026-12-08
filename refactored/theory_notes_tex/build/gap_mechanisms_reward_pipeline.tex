@@ -1,0 +1,342 @@
+% =====================================================================
+% Gap mechanisms, Chapter 4: From the formulas to the code (reward pipeline)
+% Written after AP2 steps 1+2 (commit 4745fa4, Nov 2026). Not a transcription:
+% it connects Chapter 3 to compliance_reward.py and the full FE pipeline.
+% Requires: amsmath, amssymb, xcolor, tikz (no TikZ libraries, no booktabs).
+% Include in the main file with  \input{gap_mechanisms_reward_pipeline}
+% =====================================================================
+
+\chapter{From the formulas to the code: the reward pipeline}
+\label{ch:reward_pipeline}
+
+Chapter~\ref{ch:finite_plate} showed that a resonator layout enters the
+finite-plate response only through the small attachment-point system
+\eqref{eq:attachment_point_system}. This chapter translates that statement into
+the finite element (FE) setting, describes the two ways the code computes the
+radiated power of a layout, and shows which inputs, caches and computations each
+way uses (Figure~\ref{fig:reward_pipeline}). Conceptually the full FE path comes
+first: it is the reference, and the compliance path is checked against it.
+
+\section{Discrete counterparts of Chapter~\ref{ch:finite_plate}}
+\label{sec:discrete_counterparts}
+
+In the FE model, the plate's state is the vector $\mathbf{u}$ of all degrees of
+freedom (DOFs): deflections $w_i$ and rotations $\theta_i$ at the nodes of the
+Lagrange $Q_2$ mesh (121\,203 DOFs on the $1 \times 1$\,m plate with
+$100 \times 100$ elements). The continuous objects of Chapter~\ref{ch:finite_plate}
+become:
+
+\begin{itemize}
+  \item \textbf{Dynamic stiffness of the bare plate.} With stiffness matrix $K$,
+        mass matrix $M$ and hysteretic plate damping,
+        \begin{equation}
+          K_d(\lambda) = K(1 + i\gamma_p) - \lambda M , \qquad \lambda = \omega^2 .
+        \end{equation}
+        It plays the role of $\mathcal{L} - \lambda\rho h$ and is complex
+        symmetric ($K_d^{\mathsf T} = K_d$, but $K_d^\dagger \neq K_d$).
+
+  \item \textbf{Point-load vector $\mathbf{c}_k$} (the discrete
+        $\delta(\mathbf{x} - \mathbf{x}_k)$). Let $\phi_i$ be the deflection basis
+        functions of the element that contains $\mathbf{x}_k$. Then $\mathbf{c}_k$
+        has the entries $\phi_i(\mathbf{x}_k)$ on the nine $w$-DOFs of that
+        element and zeros everywhere else (all rotation DOFs included). It has two
+        roles, both following from virtual work
+        $\delta W = F\,\delta w(\mathbf{x}_k) = F \sum_i \phi_i(\mathbf{x}_k)\,\delta w_i$:
+        \begin{itemize}
+          \item as a load: $F\,\mathbf{c}_k$ are the nodal forces equivalent to a
+                point force $F$ at $\mathbf{x}_k$;
+          \item as a probe: $\mathbf{c}_k^{\mathsf T}\mathbf{u}
+                = \sum_i \phi_i(\mathbf{x}_k)\, w_i = w(\mathbf{x}_k)$.
+        \end{itemize}
+        The shaker load is $\mathbf{f}_s = F_s\,\mathbf{c}_s$. The resonator sites
+        of the $0.1$\,m lattice lie on mesh nodes, so there $\mathbf{c}_k$ is a
+        single $1$ on one $w$-DOF; the shaker at $(L/3, W/3)$ is not on a node
+        and has nine nonzero entries.
+
+  \item \textbf{Green's functions and compliance.} The unit-force responses and
+        the compliance matrix become
+        \begin{equation}
+          \mathbf{g}_k = K_d^{-1}\mathbf{c}_k , \qquad
+          \mathbf{u}^0 = K_d^{-1}\mathbf{f}_s , \qquad
+          C_{jk} = \mathbf{c}_j^{\mathsf T}\mathbf{g}_k
+                 = \mathbf{c}_j^{\mathsf T} K_d^{-1}\mathbf{c}_k , \qquad
+          w_k^0 = \mathbf{c}_k^{\mathsf T}\mathbf{u}^0 .
+        \end{equation}
+        $C$ is symmetric because $K_d$ is complex symmetric (the discrete form of
+        $C_{jk} = C_{kj}$ in Chapter~\ref{ch:finite_plate}).
+
+  \item \textbf{Interpolation to the radiation points, $I_\mathrm{rad}$.} The
+        radiated power is evaluated at one point per element (the element
+        centers, 10\,000 points). $I_\mathrm{rad}$ is the sparse matrix whose
+        rows are the probe vectors of these points, so $I_\mathrm{rad}\mathbf{u}$
+        is the deflection field the Rayleigh integral needs. (This is not the
+        Bloch reduction matrix $T(\mathbf{k})$ of the dispersion chapters.) Then
+        \begin{equation}
+          v^0 = i\omega\, I_\mathrm{rad}\mathbf{u}^0 , \qquad
+          \hat{v}_k = i\omega\, I_\mathrm{rad}\mathbf{g}_k ,
+        \end{equation}
+        and with the radiation resistance matrix $R(\omega)$ (real, symmetric,
+        $10\,000 \times 10\,000$)
+        \begin{equation}
+          P_\mathrm{bare} = v^{0\dagger} R v^0 , \qquad
+          r_k = \hat{v}_k^\dagger R v^0 , \qquad
+          Q_{jk} = \hat{v}_j^\dagger R \hat{v}_k .
+        \end{equation}
+        $Q$ is Hermitian.
+\end{itemize}
+
+\paragraph{Resonator coupling in the FE model.} The full FE pipeline couples each
+resonator through its spring only: the resonator mass sits on its own extra DOF
+$q_k$, and the spring adds
+$k_{s,k}(1 + i\gamma_{r,k})\,\boldsymbol{\psi}_k\boldsymbol{\psi}_k^{\mathsf T}$
+to the augmented stiffness matrix with
+$\boldsymbol{\psi}_k = (\mathbf{c}_k, -1)$ (\texttt{augmented\_system.py}).
+Eliminating $q_k$ from the resonator row gives exactly the force
+$F_k = Z_k w_k$ on the plate with
+\begin{equation}
+  Z_k = \frac{m_k\lambda}{1 - \lambda/\tilde{\lambda}_{r,k}} , \qquad
+  \tilde{\lambda}_{r,k} = \frac{k_{s,k}}{m_k}(1 + i\gamma_{r,k}) ,
+\end{equation}
+as in Chapter~\ref{ch:finite_plate}. The two paths below therefore solve the
+same discrete problem; the compliance path only reorders the work.
+
+\section{The full FE path}
+
+For each layout, the full FE path builds the augmented system (plate DOFs plus one
+DOF per resonator) and solves it at every frequency with an LU factorization
+(MUMPS), then evaluates the radiated power from the deflection field. Every new
+layout, and every change of $k_s$, $m$ or $\gamma_r$, changes the augmented
+matrix, so the whole sweep has to be repeated: about 3.3\,min for the sweep and
+2.9\,min for the radiated power on the 69-point reward grid, 6.2\,min per layout.
+The bare plate needs the same once, for the denominator of the insertion loss.
+Results are cached under a key that contains the plate, mesh, shaker, grid and
+the full resonator list (positions and parameters), so a cache file belongs to
+exactly one layout.
+
+\section{The compliance path}
+
+The compliance path splits the work into a part that does not depend on the
+layout and a part that does.
+
+\paragraph{Precompute (layout independent).} Per frequency: one factorization of
+$K_d$, then 101 solves with the same factors (the shaker load and the 100 site
+loads), giving $\mathbf{u}^0$ and all $\mathbf{g}_k$. From these follow $C_{jk}$,
+$w_k^0$, $P_\mathrm{bare}$, $r_k$ and $Q_{jk}$ for all 100 sites. Nothing here depends on which
+sites are occupied or on the resonator parameters, so the precompute serves every
+layout and every tuning. The bare-plate response is right-hand side number 0 of
+the 101, so the compliance path needs no bare-plate sweep from the FE caches.
+
+\paragraph{Why column 0 is the bare sweep.} ``Right-hand side 0'' is the first
+column of the right-hand-side matrix, not a zero right-hand side. The bare FE
+sweep (\texttt{frequency\_sweep\_plate} without resonators) has no extra DOFs, so
+its matrices are the plate matrices themselves, and at every frequency it solves
+\begin{equation}
+  \bigl(K(1 + i\gamma_p) - \omega^2 M\bigr)\,\mathbf{u} = \mathbf{b}
+  \quad\Longleftrightarrow\quad
+  K_d(\lambda)\,\mathbf{u} = \mathbf{b} ,
+\end{equation}
+where the shaker load has the entries $b_i = F_s\,\phi_i(\mathbf{x}_s)$ on the
+$w$-DOFs of the shaker's element and zeros elsewhere, i.e.\
+$\mathbf{b} = F_s\,\mathbf{c}_s = \mathbf{f}_s$. Hence
+$\mathbf{u}_\mathrm{bare} = K_d^{-1}\mathbf{f}_s$. The precompute uses the same
+$K_d$ and solves
+\begin{equation}
+  K_d X = B , \qquad
+  B = \bigl[\,\mathbf{f}_s \,\big|\, \mathbf{c}_1 \,\big|\, \cdots \,\big|\, \mathbf{c}_{100}\,\bigr] .
+\end{equation}
+A matrix equation with several right-hand sides decouples column by column,
+$K_d X_{:,m} = B_{:,m}$, so
+\begin{equation}
+  X_{:,0} = K_d^{-1}\mathbf{f}_s = \mathbf{u}_\mathrm{bare} =: \mathbf{u}^0 ,
+  \qquad
+  X_{:,k} = K_d^{-1}\mathbf{c}_k = \mathbf{g}_k \quad (k = 1, \dots, 100) .
+\end{equation}
+The radiated power follows the same way. The FE pipeline forms the mobility
+$Y_p = i\omega\,(I_\mathrm{rad}\mathbf{u}_\mathrm{bare})_p / F_s$ at the
+radiation points and $v = Y F_s = i\omega\,I_\mathrm{rad}\mathbf{u}_\mathrm{bare}$;
+the precompute forms $v^0 = i\omega\,I_\mathrm{rad}\mathbf{u}^0$. Both then take
+$P = v^\dagger R v$ (real, since $R$ is real and symmetric), so
+$P_\mathrm{bare}$ is the bare plate's radiated power. Same matrix, same vector:
+the two agree to solver precision ($2.5\cdot10^{-14}$ measured).
+
+\paragraph{Fast path (per layout).} Once the precompute exists, a layout
+(bit string, active set $A$) with parameters $k_{s,k}, m_k, \gamma_{r,k}$ costs
+\begin{equation}
+  \begin{gathered}
+    w_j - \sum_{k \in A} C_{jk} Z_k\, w_k = w_j^0 \quad (j \in A) , \qquad
+    F_k = Z_k w_k , \\
+    P = P_\mathrm{bare} + 2\operatorname{Re}\Bigl(\sum_{k \in A} F_k^* r_k\Bigr)
+        + \sum_{j,k \in A} F_j^* Q_{jk} F_k ,
+  \end{gathered}
+  \label{eq:fast_path}
+\end{equation}
+one dense system of $|A| \le 100$ equations per frequency (the system
+\eqref{eq:attachment_point_system} with the precomputed $C_{jk}$ and $w_j^0$), solved for all frequencies at
+once, followed by the band integral of the insertion loss. The fast path never
+touches the FE mesh; it works only on the precomputed site arrays. That is where
+the speedup comes from: 0.5\,ms (10\,\% of the sites occupied) to 27\,ms (all
+occupied) per layout, against 6.2\,min for the full FE path, a factor of about
+$10^4$ at full occupation. The one-time precompute (about 8.5\,min on the reward
+grid) pays for itself after about two layouts.
+
+\paragraph{What forces a new precompute.} The cache key contains the plate (size,
+material, mesh, element, shear rule), the excitation (shaker, $\gamma_p$, free
+plate), the frequency grid, the site positions, the air constants and a code
+version. It does \emph{not} contain the bit string, the resonator parameters or the
+reward band: changing those never needs a new precompute (the band only has to lie
+inside the grid).
+
+\begin{figure}[p]
+  \centering
+  % Plain TikZ only (no libraries): explicit coordinates, lane frames drawn first as the background.
+  \makebox[\textwidth][c]{%
+  \begin{tikzpicture}[
+      font=\scriptsize,
+      >=stealth,
+      flow/.style={->, thick, black!70},
+      miss/.style={->, thick, red!60!black, dashed},
+      box/.style={draw=black!60, rounded corners=2pt, fill=white, align=center, inner sep=3pt,
+                  minimum height=1.35cm},
+      keynode/.style={box, fill=black!5, text width=2.6cm},
+      cache/.style={box, fill=yellow!18, draw=yellow!40!black, text width=2.8cm, minimum height=1.5cm},
+      compute/.style={box, draw=red!50!black, fill=red!5},
+      fast/.style={box, draw=green!40!black, fill=green!12, line width=0.9pt, text width=3.4cm},
+      output/.style={box, draw=blue!50!black, fill=blue!7, text width=3.1cm},
+      lanetitle/.style={font=\small\bfseries, anchor=west},
+      time/.style={font=\scriptsize\itshape, text=black!65},
+    ]
+    % column centers: 1.4 | 5.3 | 9.5 | 14.0; lanes span x = -0.25 ... 15.75
+    % ---------------- lane frames (drawn first = background) ----------------
+    \draw[draw=black!45, fill=black!2, rounded corners=4pt] (-0.25, -2.85) rectangle (15.75, -8.0);
+    \draw[draw=green!40!black, fill=green!3, rounded corners=4pt] (-0.25, -8.55) rectangle (15.75, -16.6);
+
+    % ---------------- inputs ----------------
+    \node[draw=black!60, fill=black!3, rounded corners=3pt, text width=15.7cm, align=left, inner sep=5pt,
+          anchor=north west] (inputs) at (-0.25, 0) {%
+      \textbf{User input}\\[2pt]
+      \begin{tabular}{@{}p{7.6cm}@{\hspace{3mm}}p{7.6cm}@{}}
+        (a) plate: geometry, material, mesh, element, shear rule &
+        (d) resonator sites: 100 positions, $0.1$\,m lattice \\
+        (b) excitation: shaker, free plate, $\gamma_p$ &
+        (e) resonator parameters $k_s$, $m$, $\gamma_r$ \\
+        (c) frequency grid (covers the reward band) &
+        (f) layout (bit string); \ (g) reward band
+      \end{tabular}};
+
+    % ---------------- lane 1: full FE ----------------
+    \node[lanetitle] (titleA) at (0, -3.25) {1.\ Full FE path \normalfont\small(reference; \texttt{main.py}, validation)};
+    \node[keynode] (keyA)       at (1.4, -4.6) {\textbf{cache key}\\ (a), (b), (c)\\ + resonator list\\ $=$ (d), (e), (f)};
+    \node[cache]   (sweepcache) at (5.3, -4.6) {\textbf{sweep cache}\\ \texttt{sweep\_\{bare|vamm\}}\\ \texttt{\_<key>.npz}};
+    \node[cache]   (radcache)   at (9.5, -4.6) {\textbf{radiation cache}\\ \texttt{radiation\_\dots}\\ \texttt{\_<key2>.npz}};
+    \node[output]  (outA)       at (14.0, -4.6) {\textbf{returns}\\ $P(f)$, band IL\\[2pt] \itshape $\approx$6.2\,min\\ per new layout};
+    \node[compute, text width=3.1cm] (sweep)    at (5.3, -6.85) {\texttt{frequency\_}\\\texttt{sweep\_plate}\\ augmented system,\\ MUMPS LU per frequency\\ {\itshape $\approx$3.3\,min}};
+    \node[compute, text width=2.9cm] (radpower) at (9.5, -6.85) {\texttt{radiated\_power}\\ $R(\omega)$ per frequency\\ {\itshape $\approx$2.9\,min}};
+    \node[time, text width=3.1cm, align=center] (bareA) at (14.0, -6.85)
+      {bare plate needed once more for the IL denominator ($\approx$6\,min, or cached)};
+
+    \draw[flow] (keyA) -- (sweepcache);
+    \draw[flow] (sweepcache) -- node[above, time, align=center]{hit\\$\approx$1\,s} (radcache);
+    \draw[flow] (radcache) -- node[above, time]{hit} (outA);
+    \draw[miss] (sweepcache) -- node[left, time]{miss} (sweep);
+    \draw[miss] (sweep.east) -- node[below, sloped, time]{save} (radcache.south west);
+    \draw[miss] (radcache) -- node[left, time]{miss} (radpower);
+    \draw[miss] (radpower.east) -- node[below, sloped, time]{save} (outA.south west);
+
+    % ---------------- lane 2: compliance ----------------
+    \node[lanetitle] (titleB) at (0, -8.95) {2.\ Compliance path \normalfont\small(AP2 reward; \texttt{compliance\_reward.py})};
+    \node[box, draw=green!40!black, text width=3.4cm, minimum height=0.8cm] (layoutin) at (9.5, -9.85)
+      {\textbf{per-layout input}\\ (e), (f), (g)};
+    \node[keynode] (keyB)     at (1.4, -12.2) {\textbf{cache key}\\ (a), (b), (c), (d)\\ \emph{not} (e), (f), (g)};
+    \node[cache]   (precache) at (5.3, -12.2) {\textbf{precompute cache}\\ \texttt{compliance\_}\\ \texttt{precompute\_<key>}};
+    \node[fast]    (fastpath) at (9.5, -12.2)
+      {\textbf{fast path} (per layout)\\ \texttt{resonator\_forces}\\ $\downarrow$\\ \texttt{radiated\_power\_}\\\texttt{of\_layout}\\ $\downarrow$\\ band IL\\[2pt]
+       {\itshape 0.5\,ms (10\,\%), 7\,ms (50\,\%),\\ 27\,ms (all 100 occupied)}};
+    \node[output]  (outB)     at (14.0, -12.2) {\textbf{returns}\\ band IL (dB), $P(f)$\\[2pt] {\itshape empty layout:\\ $P_\mathrm{bare}$, IL $=0$}};
+    \node[compute, text width=9.4cm, align=left] (precompute) at (7.4, -15.55) {%
+      \textbf{\texttt{precompute\_compliance}}\\[1pt]
+      once: assemble $K(1+i\gamma_p)$ and $M$; $\mathbf{c}_k$, $\mathbf{f}_s$, $I_\mathrm{rad}$ \hfill {\itshape $\approx$4\,s}\\
+      per frequency: $K_d$ $\to$ MUMPS LU $\to$ 101 solves $\to$ $C_{jk}$, $w^0_k$ \hfill {\itshape $\approx$5.0\,s}\\
+      per frequency: $v^0$, $\hat{v}$, $R(\omega)$ $\to$ $P_\mathrm{bare}$, $r$, $Q$ \hfill {\itshape $\approx$2.4\,s}\\
+      total: 69 frequencies $\approx$8.5\,min (fine grid, 273: 34\,min)};
+
+    \draw[flow, green!40!black] (layoutin) -- (fastpath);
+    \draw[flow] (keyB) -- (precache);
+    \draw[flow] (precache) -- node[above, time, align=center]{hit\\$\approx$1\,s} (fastpath);
+    \draw[flow] (fastpath) -- (outB);
+    \draw[miss] (precache) -- node[left, time]{miss} (precache |- precompute.north);
+    \draw[miss] (fastpath |- precompute.north) -- node[right, time]{save} (fastpath.south);
+
+    % ---------------- inputs to the lanes ----------------
+    \draw[flow] (inputs.south -| keyA) -- node[pos=0.3, right, time]{(a)--(f)} (keyA.north);
+    \draw[flow] (inputs.west) -- ++(-0.35, 0) |- node[pos=0.3, left, time]{(a)--(d)} (keyB.west);
+
+    % ---------------- note ----------------
+    \node[time, anchor=north west, text width=15.7cm, align=left] at (-0.25, -16.75)
+      {Not used by the compliance path: the FE sweep and radiation caches of path~1, the eigenfrequency and
+       dispersion caches. Yellow: cache file. Solid arrows: cache hit; dashed red: cache miss (compute, then save).
+       Times: $1\times1$\,m plate, $100\times100$ elements (121\,203 DOFs), 69-point reward grid (1000--1312\,Hz);
+       fast path with \texttt{OMP\_NUM\_THREADS=1}.};
+  \end{tikzpicture}}
+  \caption{From user input to the returned reward. Top: the full FE path, which
+           recomputes everything for each new layout. Bottom: the compliance
+           path, whose precompute does not depend on the layout or the
+           resonator parameters; a new layout or tuning only runs the fast path
+           \eqref{eq:fast_path}.}
+  \label{fig:reward_pipeline}
+\end{figure}
+
+\section{Validation and cost}
+
+The compliance path was checked against the full FE path on the reward grid
+(\texttt{validate\_compliance\_reward.py}; $100 \times 100$ mesh, $3 \times 3$
+shear rule, 1000--1300\,Hz band, 69 frequencies). Both solve the same discrete
+problem, so agreement at solver precision is expected.
+
+\begin{table}[h]
+  \centering\small
+  \begin{tabular}{lrcc}
+    \hline
+    layout & band IL (dB) & $|\Delta\mathrm{IL}|$ (dB) & max rel.\ error of $P(f)$ \\
+    \hline
+    empty                              & $0$ (exact)  & --           & $2.5\cdot10^{-14}$ ($P_\mathrm{bare}$) \\
+    all 100, $f_r = 1.2$\,kHz          & $-7.30699$   & $4.4\cdot10^{-13}$ & $3.1\cdot10^{-12}$ \\
+    single resonator                   & $-0.48851$   & $2.4\cdot10^{-13}$ & $1.2\cdot10^{-12}$ \\
+    random A (47 resonators)           & $-7.79269$   & $1.4\cdot10^{-13}$ & $2.2\cdot10^{-12}$ \\
+    random B (50 resonators)           & $-6.89473$   & $1.1\cdot10^{-13}$ & $1.7\cdot10^{-12}$ \\
+    transpose of A                     & $-7.79269$   & $4.5\cdot10^{-13}$ & $2.6\cdot10^{-12}$ \\
+    A tuned to 600\,Hz                 & $-0.67954$   & $6.1\cdot10^{-14}$ & $2.0\cdot10^{-12}$ \\
+    B, random $f_r$, $m$, $\gamma_r$ per resonator & $-4.82950$ & $9.8\cdot10^{-15}$ & $2.0\cdot10^{-12}$ \\
+    \hline
+  \end{tabular}
+  \caption{Compliance path vs.\ full FE path. $C$ is symmetric to
+           $2\cdot10^{-13}$, $Q$ Hermitian to $9\cdot10^{-16}$; the $x \leftrightarrow y$
+           symmetry (shaker on the diagonal) gives IL(A) $-$ IL(A$^{\mathsf T}$) $= -2\cdot10^{-12}$\,dB.}
+  \label{tab:compliance_validation}
+\end{table}
+
+\paragraph{Frequency resolution.} With the smallest damping $\gamma_r = 0.02$, a
+resonance is about $\gamma f$ wide (24\,Hz at 1.2\,kHz). The band IL converges at
+about second order in the grid step: with 5 points per resonance width (the rule
+of \texttt{main.py}, 69 points) it lies within $3\cdot10^{-3}$\,dB of the value at
+20 points per width, with 2.5 points per width within about $10^{-2}$\,dB.
+
+\paragraph{Practical notes.}
+\begin{itemize}
+  \item The fast path consists of many small dense solves. The OpenBLAS of the
+        environment is OpenMP threaded and slows them down about 20-fold with 16
+        threads (480\,ms instead of 27\,ms at full occupation), so the reward
+        should run with \texttt{OMP\_NUM\_THREADS=1} and parallelize over layouts
+        instead.
+  \item MUMPS against PETSc's built-in LU, one frequency with 101 right-hand sides
+        at 121\,203 DOFs: 7.9\,s against 17.8\,s (single threaded), equal to
+        $5\cdot10^{-12}$.
+\end{itemize}
+
+\paragraph{A finding for the reward definition.} Over 1000--1300\,Hz the band IL
+is negative even with all 100 resonators ($-7.3$\,dB): the band integral of the
+radiated power is dominated by the radiating peak at the flat resonator branch
+near 1.26\,kHz (the IL dip of about $-14$\,dB in
+Figure~\ref{fig:dispersion_with_il}), which outweighs the $+13$\,dB inside the
+gap. The choice of the reward band therefore decides what the agent is rewarded
+for: a band inside the gap (about 1030--1195\,Hz) rewards gap use, the wider band
+also rewards suppressing the resonator-branch peak.
