@@ -165,3 +165,135 @@ function for the optimization
 which is to be computed for any fixed number of resonators $N_A := |A|$.
 Note that any excitation points near or at nodal lines need to be handled with
 care.
+
+\subsection{Band conventions}
+\label{sec:reward_band_conventions}
+
+All bands are one-third-octave bands in the base-10 convention
+(IEC~61260-1, ISO~266); the base-2 convention $1000 \cdot 2^{n/3}$\,Hz is not
+mixed in. Band $n \in \mathbb{Z}$ has the exact center and edges
+\begin{equation}
+  f_m(n) = 1000\,\mathrm{Hz} \cdot 10^{n/10} , \qquad
+  f_1(n) = f_m(n)\, 10^{-1/20} , \qquad
+  f_2(n) = f_m(n)\, 10^{+1/20} .
+  \label{eq:third_octave_band}
+\end{equation}
+The nominal labels (800, 1000, 1250\,Hz, \dots) are names only; all
+computations use the exact values~\eqref{eq:third_octave_band}. The band
+containing a frequency $f$ ($f_1 \le f < f_2$) is
+\begin{equation}
+  n(f) = \Bigl\lfloor 10 \log_{10} \frac{f}{1000\,\mathrm{Hz}} + \frac{1}{2} \Bigr\rfloor ,
+  \label{eq:band_index}
+\end{equation}
+and a range $[f_{\mathrm{low}}, f_{\mathrm{high}}]$ is covered by the bands
+$n(f_{\mathrm{low}}), \dots, n(f_{\mathrm{high}})$, spanning
+$[f_1(n(f_{\mathrm{low}})), \, f_2(n(f_{\mathrm{high}}))]$.
+
+\paragraph{Target bands.} The rule is fixed in advance and never changed per
+layout: $T$ is the band containing the resonator tuning $f_r$ plus one
+neighbor on each side,
+\begin{equation}
+  T = \{\, n(f_r) - 1, \; n(f_r), \; n(f_r) + 1 \,\} ,
+  \label{eq:target_bands}
+\end{equation}
+one octave wide and centered on $f_r$. For $f_r = 1.2$\,kHz: $n = 1$, so $T$
+consists of the 1000, 1250 and 1600\,Hz bands, $891.3 \dots 1778.3$\,Hz
+($f_r = 2.0$\,kHz: $n = 3$, $1412.5 \dots 2818.4$\,Hz;
+$f_r = 3.0$\,kHz: $n = 5$, $2238.7 \dots 4466.8$\,Hz).
+
+\paragraph{Guard bands.} $G$ contains all \emph{complete} one-third-octave
+bands inside the computed frequency grid, excluding $T$. A band counts only if
+both $f_1$ and $f_2$ lie within the grid; partial bands at the grid ends are
+dropped. Default: the bands 500 to 5000\,Hz ($n = -3, \dots, 7$), so the grid
+must span at least $f_1(-3) = 446.7$\,Hz to $f_2(7) = 5623.4$\,Hz. For lower
+tunings (e.g.\ $f_r = 600$\,Hz) the lower end is extended so that at least one
+octave below $T$ is guarded.
+
+\paragraph{Frequency grid.} Geometric, $f_{i+1} = 1.004\, f_i$: five points
+per half-power width $\gamma_r f_r$ of a resonator with $\gamma_r = 0.02$,
+about 58 points per one-third-octave band (636 points from 446.7 to
+5623.4\,Hz). Every band must contain at least 10 grid points.
+
+\paragraph{Band integrals.} Each band $b$ is integrated on its own nodes
+\begin{equation}
+  x_0 = f_1(b), \qquad x_1 < \dots < x_{M-1} \text{ the grid points strictly inside } b,
+  \qquad x_M = f_2(b),
+\end{equation}
+with $P(x_0)$ and $P(x_M)$ linearly interpolated from the neighboring grid
+points, and with the trapezoidal weights
+\begin{equation}
+  \Delta_0(b) = \frac{x_1 - x_0}{2} , \qquad
+  \Delta_m(b) = \frac{x_{m+1} - x_{m-1}}{2} \;\; (0 < m < M) , \qquad
+  \Delta_M(b) = \frac{x_M - x_{M-1}}{2} .
+\end{equation}
+The band energy of configuration $X$ for drive point $e$ is
+\begin{equation}
+  E_X^{(e)}(b) = \sum_{m=0}^{M} \Delta_m(b) \, P_X^{(e)}(x_m) ,
+  \label{eq:band_energy_trapezoid}
+\end{equation}
+and for a union of bands (e.g.\ $T$) the band energies add exactly,
+$E_X^{(e)}(T) = \sum_{b \in T} E_X^{(e)}(b)$, because neighboring bands share
+their edge node. The weights therefore depend on the band, which settles the
+margin note on $\Delta_i$ versus $\Delta_i(B)$ above: in
+\eqref{eq:band_power_per_excitation} read $\Delta_i(B)$, built band by band.
+
+\subsection{Reward (settled form)}
+\label{sec:reward_settled}
+
+With \eqref{eq:band_energy_trapezoid}, the per-excitation reward
+\eqref{eq:reward_per_excitation} is used with uniform, non-normalized band
+weights $w_b = 1$; the hinge acts on every band of $T \cup G$, the target bands
+included:
+\begin{equation}
+  J^{(e)}(A) = \mathrm{IL}_T^{(e)}(A) - \lambda_h \sum_{b \in T \cup G}
+               \max\bigl(0, \, -\mathrm{IL}_b^{(e)}(A) - \tau\bigr) , \qquad
+  \bar{J}(A) = \frac{1}{N_e} \sum_{e \in \mathcal{E}} J^{(e)}(A) .
+\end{equation}
+Defaults: $\tau = 1$\,dB and $\lambda_h = 1$, both can be passed explicitly;
+the reporting sweeps $\lambda_h \in \{0.5, 1, 2, 4\}$ (final value open).
+The occupancy is fixed per episode, $N_A \in \{10, 50, 90, 100\}$ (10, 50, 90
+and 100\,\% of the 100 sites), as in the earlier layout studies. The
+drive-point set $\mathcal{E}$ ($N_e = 16$) is drawn once with a fixed seed and
+never redrawn per evaluation; $N_e$ is checked by the rank correlation of
+$\bar{J}$ between $N_e$ and $2 N_e$ drive points on the random-layout samples.
+
+\subsection{Reporting (not part of the reward)}
+\label{sec:reward_reporting}
+
+Every reward result is reported together with
+\begin{itemize}
+  \item the band IL over $T$ and over $T \cup G$ (the latter comparable across
+        tunings), averaged over $e$, and the per-band IL spectrum averaged
+        over $e$;
+  \item the worst drive point $\min_e \mathrm{IL}_T^{(e)}$ and the spread of
+        $\mathrm{IL}_b^{(e)}$ over $e$;
+  \item the split into injected power and radiated fraction per drive point,
+        $\mathrm{IL}_B^{(e)} = \mathrm{IL}_{B,\mathrm{in}}^{(e)} + \mathrm{IL}_{B,\mathrm{rad}}^{(e)}$
+        as in~\eqref{eq:il_split_per_excitation}, where
+        $\mathrm{IL}_{B,\mathrm{rad}}^{(e)}$ is the equal-input-power IL and
+        the input power for a unit force at $e$ is
+        \begin{equation}
+          P_{\mathrm{in}}^{(e)} = \tfrac{1}{2} \operatorname{Re}\bigl\{ \mathrm{i}\omega \, w_e \bigr\} ,
+          \qquad
+          w_e = w_e^0 + \sum_{k \in A} C_{ek} F_k ,
+        \end{equation}
+        with $w_e^0$ the bare drive-point deflection, $C_{ek}$ the compliance
+        between drive point $e$ and site $k$ and $F_k$ the resonator forces
+        (the sign follows the force convention of
+        the reward pipeline, Chapter~\ref{ch:reward_pipeline}, and is checked by the
+        energy balance $P_{\mathrm{in}} = P_{\mathrm{diss}}$);
+  \item the equal-mass split \eqref{eq:equal_mass_il} per drive point,
+        $\mathrm{IL}_B^{(e)} = \mathrm{IL}_B^{M,(e)} + \mathrm{IL}_B^{(m),(e)}$,
+        with the rigid-mass layout $(A, M)$, $Z_k = m_k \omega^2$: the mass
+        loading $\mathrm{IL}_B^{M}$ and the resonance-only gain
+        $\mathrm{IL}_B^{(m)} = 10 \log_{10} \bigl( E_{(A,M)}(B) / E_A(B) \bigr)$;
+  \item the narrowband IL$(f)$ on the raw grid (about 1/170 octave), optionally
+        smoothed to 1/12 octave, used to identify the mechanism of each
+        penalized band (resonator branch, mode shift, coincidence), $\pm$
+        pairs that indicate mode shifts, narrow tonal peaks hidden in band
+        values, the alignment with the Bloch gap edges, and
+        $\mathrm{IL}_{\mathrm{in}}(f)$ versus $\mathrm{IL}_{\mathrm{rad}}(f)$.
+\end{itemize}
+One-time robustness checks: band edges shifted by $\pm 5$\,\%, and the hinge
+evaluated on one-sixth-octave bands instead (rank correlation of $\bar{J}$
+with the default).
