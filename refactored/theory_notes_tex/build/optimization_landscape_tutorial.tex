@@ -1,0 +1,360 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+
+\newcommand{\Jbar}{\bar{J}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\cov}{\operatorname{cov}}
+\newcommand{\var}{\operatorname{var}}
+
+\title{Measuring optimization landscapes:\\ rank correlation, simulated annealing, additivity and fitness--distance correlation}
+\author{Project notes (resonator layout design, AP2)}
+\date{2026-12-07}
+
+\begin{document}
+\maketitle
+
+\section*{Why these tools}
+The project optimizes the layout of resonators on a plate: a design is a bit string
+$\mathbf{x} = (x_1,\dots,x_{100}) \in \{0,1\}^{100}$ ($x_k = 1$ if site $k$ carries a resonator), usually with a fixed
+number $N_A = \sum_k x_k$ of resonators. The reward $J(\mathbf{x})$ (in dB) is computed by the fast path. Before
+comparing optimizers (reinforcement learning, greedy, simulated annealing, genetic algorithms, \dots) we want to know
+what kind of problem $J$ poses: is the best design far above a random one, and is it hard to find? The four tools of
+these notes answer parts of that question:
+\begin{itemize}
+  \item \textbf{Spearman rank correlation} (Chapter~\ref{sec:spearman}): do two ways of scoring designs put them in the
+        same order? Used in the checks C1--C3, D1, P and R of the landscape study.
+  \item \textbf{Simulated annealing} (Chapter~\ref{sec:annealing}): a standard stochastic optimizer, used here as a
+        probe: if it finds better designs than greedy, the problem is not trivial.
+  \item \textbf{$R^2$ and additivity} (Chapter~\ref{sec:additivity}): how much of $J$ is explained by each site
+        contributing a fixed amount, independent of the others? Additive problems are easy.
+  \item \textbf{Fitness--distance correlation} (Chapter~\ref{sec:fdc}): does the reward improve steadily as a design
+        approaches the best one? If yes, the landscape guides a search; if not, it can mislead it.
+\end{itemize}
+Chapter~\ref{sec:more} briefly covers the two further measures of the difficulty run (local optima, correlation length).
+Each chapter ends with references.
+
+%===============================================================================
+\section{Spearman rank correlation}\label{sec:spearman}
+
+\subsection{The question it answers}
+Suppose we score $n$ designs twice, for example with the reward on drive points 1--16 ($a_i$) and on drive points
+17--32 ($b_i$), $i = 1,\dots,n$. For choosing designs, the absolute values matter less than the \emph{order}: does the
+second score rank the designs the same way as the first? Rank correlation measures exactly that.
+
+\subsection{Pearson correlation first}
+The ordinary (Pearson) correlation coefficient of two samples is
+\begin{equation}
+  r = \frac{\cov(a,b)}{\sigma_a\,\sigma_b}
+    = \frac{\sum_{i=1}^n (a_i - \bar a)(b_i - \bar b)}
+           {\sqrt{\sum_i (a_i-\bar a)^2}\,\sqrt{\sum_i (b_i-\bar b)^2}},
+  \qquad -1 \le r \le 1,
+\end{equation}
+with the sample means $\bar a$, $\bar b$. $r = 1$ means the points $(a_i, b_i)$ lie on a rising straight line, $r = -1$
+on a falling one, $r = 0$ no \emph{linear} relation. Pearson's $r$ has two weaknesses for our purpose: it only detects
+linear relations (a perfectly monotone but curved relation gives $r < 1$), and a few extreme values can dominate it.
+
+\subsection{Definition of Spearman's $\rho$}
+Replace every value by its rank: $\rank(a_i) = 1$ for the smallest $a$, $2$ for the next, \dots, $n$ for the largest
+(tied values get the mean of the ranks they occupy). Spearman's $\rho$ is Pearson's $r$ of the ranks:
+\begin{equation}
+  \rho = r\bigl(\rank(a), \rank(b)\bigr).
+\end{equation}
+Without ties this simplifies to
+\begin{equation}
+  \rho = 1 - \frac{6 \sum_{i=1}^n d_i^2}{n(n^2-1)}, \qquad d_i = \rank(a_i) - \rank(b_i).
+  \label{eq:spearman_d}
+\end{equation}
+\textbf{Interpretation.} $\rho = 1$: identical order; $\rho = -1$: exactly reversed order; $\rho \approx 0$: the order
+under one score says nothing about the order under the other. $\rho$ is unchanged by any monotone transformation of
+$a$ or $b$ (for example dB vs linear power), and outliers cannot dominate it because ranks are bounded.
+
+\subsection{Worked example}
+Five layouts, scored on two drive-point sets (dB):
+\begin{center}
+\begin{tabular}{c|rrrrr}
+layout $i$ & 1 & 2 & 3 & 4 & 5\\\hline
+$a_i$ & $-1.2$ & $-0.4$ & $-2.0$ & $-0.9$ & $-1.5$\\
+$b_i$ & $-1.0$ & $-0.8$ & $-1.6$ & $-0.5$ & $-1.1$\\\hline
+$\rank(a_i)$ & 3 & 5 & 1 & 4 & 2\\
+$\rank(b_i)$ & 3 & 4 & 1 & 5 & 2\\
+$d_i$ & 0 & 1 & 0 & $-1$ & 0
+\end{tabular}
+\end{center}
+$\sum d_i^2 = 2$, so $\rho = 1 - 6\cdot 2/(5\cdot 24) = 0.90$: the two sets agree on the order except that layouts 2
+and 4 swap places.
+
+\subsection{Kendall's $\tau$ (a relative)}
+Kendall's $\tau$ counts pairs: a pair $(i,j)$ is \emph{concordant} if $a$ and $b$ order it the same way, discordant
+otherwise. $\tau = (\text{concordant} - \text{discordant}) / \binom{n}{2}$. Its version $\tau_b$ corrects for ties.
+$\tau$ has a direct meaning: $(1+\tau)/2$ is the probability that a randomly chosen pair is ordered the same way by both
+scores. In the example, 9 of 10 pairs are concordant, so $\tau = (9-1)/10 = 0.8$. For the same data $|\tau|$ is usually
+smaller than $|\rho|$; both are reported in check P.
+
+\subsection{How reliable is a value?}
+With $n = 10{,}000$ layouts, sampling noise in $\rho$ itself is tiny (its standard error is roughly $1/\sqrt{n} = 0.01$).
+So $\rho = 0.3$ is a real, weak agreement, not a statistical accident. What $\rho$ does \emph{not} tell you is
+\emph{why} the orders differ: in the landscape study the reason was that the true differences between layouts were
+smaller than the drive-point sampling noise.
+
+\subsection{Where we use it}
+C1, C2 (ranking by two drive-point sets), C3 uses a related top-$k$ overlap, D1 (leave-one-out importance vs closeness
+to a drive point), P (reward vs target-band IL, reward vs penalty), R (reward with shifted band edges vs default), the
+transfer analysis of the single-point study (reward at one point vs the plate average), and the fitness--distance
+correlation of Chapter~\ref{sec:fdc}.
+
+\subsection*{References}
+\begin{enumerate}
+  \item C.~Spearman, ``The proof and measurement of association between two things,'' \emph{American Journal of
+        Psychology} 15(1), 72--101, 1904.
+  \item M.~G.~Kendall, ``A new measure of rank correlation,'' \emph{Biometrika} 30(1/2), 81--93, 1938.
+  \item M.~G.~Kendall, ``The treatment of ties in ranking problems,'' \emph{Biometrika} 33(3), 239--251, 1945.
+  \item M.~Hollander, D.~A.~Wolfe, E.~Chicken, \emph{Nonparametric Statistical Methods}, 3rd ed., Wiley, 2014
+        (chapter on rank correlation; textbook treatment of $\rho$ and $\tau$ with tests).
+\end{enumerate}
+
+%===============================================================================
+\section{Simulated annealing}\label{sec:annealing}
+
+\subsection{The problem: local search gets stuck}
+The simplest search is \emph{local search} (hill climbing): start from a design, try a small change (a
+\emph{move}), keep it if the reward improves, repeat. With a fixed number of resonators our move is a \emph{swap}: one
+occupied site becomes empty and one empty site becomes occupied. The set of all designs one swap away is the
+\emph{neighborhood}; with $N_A = 50$ it has $50 \times 50 = 2500$ members. Local search stops at a \emph{local optimum}:
+a design better than all its neighbors but possibly much worse than the best design overall (the \emph{global}
+optimum). Simulated annealing (SA) is local search that sometimes accepts worse designs, which lets it climb out of
+local optima.
+
+\subsection{The Metropolis acceptance rule}
+At each step SA proposes a random neighbor $\mathbf{x}'$ of the current design $\mathbf{x}$ and computes
+$\Delta = J(\mathbf{x}') - J(\mathbf{x})$ (we maximize $J$). It accepts the move with probability
+\begin{equation}
+  P_{\text{accept}} = \begin{cases} 1, & \Delta \ge 0,\\ e^{\Delta / T}, & \Delta < 0, \end{cases}
+  \label{eq:metropolis}
+\end{equation}
+where $T > 0$ is the \emph{temperature}, in the units of $J$ (here dB). Improvements are always accepted; a
+deterioration is accepted with a probability that shrinks with its size $|\Delta|$ and grows with $T$.
+
+\textbf{Example.} A swap that costs $\Delta = -0.2$ dB is accepted with probability $e^{-0.2/0.4} = 0.61$ at
+$T = 0.4$ dB, but only $e^{-0.2/0.004} = e^{-50} \approx 2\cdot 10^{-22}$ at $T = 0.004$ dB.
+
+The rule comes from statistical physics (Metropolis et al., 1953): at fixed $T$ it makes the search visit design
+$\mathbf{x}$ with long-run probability proportional to $e^{J(\mathbf{x})/T}$ (the Boltzmann distribution). At high $T$
+all designs are almost equally likely (a random walk); at low $T$ the probability concentrates on the best designs.
+
+\subsection{The cooling schedule}
+SA starts hot (explores widely, crosses valleys between good regions) and cools down (settles into the best region
+found). The \emph{schedule} $T_0, T_1, \dots$ decides how. Common choices:
+\begin{itemize}
+  \item \textbf{geometric}: $T_s = T_0\, \alpha^{s}$ with $0 < \alpha < 1$ (what we use);
+  \item \textbf{logarithmic}: $T_s = c/\ln(s+2)$. Hajek (1988) proved that SA finds the global optimum with probability
+        $\to 1$ if and only if (roughly) $c$ is at least the depth of the deepest non-global valley. The guarantee needs
+        astronomically many steps in practice, so it is a theoretical statement, not a recipe.
+\end{itemize}
+\textbf{Choosing $T_0$ and $T_{\text{end}}$.} $T_0$ should be comparable to typical $|\Delta|$ of a random move, so that
+early on most moves are accepted; $T_{\text{end}}$ should be so small that almost no deterioration is accepted (the
+search ends as pure local search).
+
+\subsection{Our implementation (difficulty run)}
+For each candidate setup we use the standard deviation $\sigma$ of the reward over 10{,}000 random layouts as the scale:
+$T_0 = 0.5\,\sigma$, $T_{\text{end}} = 0.005\,\sigma$, geometric cooling over 2000 steps
+($\alpha = 0.01^{1/1999} \approx 0.9977$), one swap proposed and evaluated per step, 8 independent runs from random
+starting layouts. Example: single drive point, 1.2 kHz, 50 resonators: $\sigma = 0.805$ dB, so $T$ falls from
+0.40 dB to 0.004 dB. Each run keeps the best design it has seen.
+
+\subsection{How to read SA results}
+\begin{itemize}
+  \item If all runs reach the same value as greedy, the problem is easy for both: no traps that matter.
+  \item If runs end at clearly different values, the landscape has several basins (rugged).
+  \item If SA consistently ends below a constructive method like greedy (as at 2.0 kHz with 50 resonators, $0.5$ dB
+        below), the search from random starts is misled; \emph{or} SA was given too few steps. Only an equal-budget
+        comparison (same number of reward evaluations) separates these two explanations. Our difficulty run did not
+        use equal budgets: greedy needed 3775 evaluations for 50 sites, one SA run 2000.
+\end{itemize}
+
+\subsection*{References}
+\begin{enumerate}
+  \item N.~Metropolis, A.~W.~Rosenbluth, M.~N.~Rosenbluth, A.~H.~Teller, E.~Teller, ``Equation of state calculations
+        by fast computing machines,'' \emph{Journal of Chemical Physics} 21(6), 1087--1092, 1953.
+  \item S.~Kirkpatrick, C.~D.~Gelatt, M.~P.~Vecchi, ``Optimization by simulated annealing,'' \emph{Science}
+        220(4598), 671--680, 1983.
+  \item V.~\v{C}ern\'y, ``Thermodynamical approach to the traveling salesman problem: An efficient simulation
+        algorithm,'' \emph{Journal of Optimization Theory and Applications} 45(1), 41--51, 1985.
+  \item B.~Hajek, ``Cooling schedules for optimal annealing,'' \emph{Mathematics of Operations Research} 13(2),
+        311--329, 1988.
+  \item E.~Aarts, J.~Korst, \emph{Simulated Annealing and Boltzmann Machines}, Wiley, 1989 (textbook).
+\end{enumerate}
+
+%===============================================================================
+\section{$R^2$ and additivity}\label{sec:additivity}
+
+\subsection{The additive model}
+The simplest possible structure of a layout reward is that every site contributes a fixed amount, regardless of the
+others:
+\begin{equation}
+  J(\mathbf{x}) \approx b + \sum_{k=1}^{100} w_k\, x_k ,
+  \label{eq:additive}
+\end{equation}
+with an offset $b$ and one weight $w_k$ per site. If this were exact, the optimal layout with $N_A$ resonators would be
+trivial: occupy the $N_A$ sites with the largest $w_k$. Greedy would find it, and so would any reasonable method.
+Real rewards deviate from (\ref{eq:additive}) through \emph{interactions}: the value of site $k$ depends on which other
+sites are occupied (two resonators damping the same mode bring diminishing returns; a resonator can shift a mode so
+that another becomes useless). In evolutionary computation such interactions are called \emph{epistasis}, a term
+borrowed from genetics. More epistasis generally means a harder problem with more local optima; Kauffman's NK model
+makes this explicit by tuning the number $K$ of interaction partners per variable.
+
+\subsection{Fitting by least squares}
+Given $n$ layouts $\mathbf{x}^{(i)}$ with rewards $J_i$, collect them in the design matrix
+$X \in \mathbb{R}^{n \times 101}$ (row $i$ = $(1, x^{(i)}_1, \dots, x^{(i)}_{100})$) and the vector $\mathbf{J}$. The
+least-squares estimate of $\boldsymbol{\beta} = (b, w_1, \dots, w_{100})$ minimizes the sum of squared residuals,
+\begin{equation}
+  \hat{\boldsymbol\beta} = \arg\min_{\boldsymbol\beta} \lVert \mathbf{J} - X\boldsymbol\beta \rVert^2 .
+\end{equation}
+(With a fixed $N_A$ the columns are linearly dependent, $\sum_k x_k = N_A$ equals $N_A$ times the constant column, so
+the weights are only determined up to a common shift; predictions are unaffected, and the solver returns the
+minimum-norm solution.)
+
+\subsection{The coefficient of determination $R^2$}
+\begin{equation}
+  R^2 = 1 - \frac{\sum_i (J_i - \hat J_i)^2}{\sum_i (J_i - \bar J)^2}
+      = 1 - \frac{\text{residual variance}}{\text{total variance}},
+\end{equation}
+with the model predictions $\hat J_i$ and the mean $\bar J$. $R^2$ is the fraction of the variation of $J$ that the
+model explains: $R^2 = 1$ perfect, $R^2 = 0$ no better than predicting the mean. Evaluated on new data it can even be
+negative (worse than the mean).
+
+\textbf{Training vs test $R^2$.} A model with 101 parameters fitted to few layouts can fit noise. We therefore fit on
+8000 random layouts and compute $R^2$ on 2000 other layouts (\emph{held out}). Held-out $R^2$ measures what the
+additive model really captures.
+
+\subsection{What the numbers mean}
+\begin{itemize}
+  \item $R^2 \approx 0.9$ (single drive point, 2.0 kHz, 10 resonators: 0.93): nearly additive. A ranking of sites
+        solves the problem; optimizers will all do about equally well.
+  \item $R^2 \approx 0.6$--$0.8$: a dominant additive part plus noticeable interactions.
+  \item $R^2 \approx 0.2$--$0.3$ (single point, 1.2 kHz, 50 resonators: 0.22): most of the variation between layouts
+        comes from interactions. This is where search strategy can matter.
+\end{itemize}
+Caveat: $R^2$ is measured on \emph{random} layouts. Interactions near the optimum can differ from those among random
+designs, so low $R^2$ is a strong hint of difficulty, not a proof.
+
+\subsection{Going further (optional)}
+Adding pairwise terms $\sum_{k<l} w_{kl} x_k x_l$ (4950 more parameters) measures second-order interactions; it needs
+far more data or regularization (ridge regression). For binary variables the systematic version is the Walsh
+decomposition: the reward is split into components of order 0, 1, 2, \dots, and the variance carried by each order
+quantifies the epistasis (``epistasis variance'', Davidor 1991). Our $R^2$ is the share of variance up to order 1.
+
+\subsection*{References}
+\begin{enumerate}
+  \item N.~R.~Draper, H.~Smith, \emph{Applied Regression Analysis}, 3rd ed., Wiley, 1998 (least squares and $R^2$).
+  \item T.~Hastie, R.~Tibshirani, J.~Friedman, \emph{The Elements of Statistical Learning}, 2nd ed., Springer, 2009
+        (Chapters 3 and 7: linear models, training vs test error).
+  \item Y.~Davidor, ``Epistasis variance: A viewpoint on GA-hardness,'' in \emph{Foundations of Genetic Algorithms}
+        (G.~Rawlins, ed.), Morgan Kaufmann, 23--35, 1991.
+  \item S.~Kauffman, S.~Levin, ``Towards a general theory of adaptive walks on rugged landscapes,'' \emph{Journal of
+        Theoretical Biology} 128(1), 11--45, 1987.
+  \item S.~A.~Kauffman, \emph{The Origins of Order}, Oxford University Press, 1993 (NK landscapes).
+\end{enumerate}
+
+%===============================================================================
+\section{Fitness--distance correlation}\label{sec:fdc}
+
+\subsection{The idea}
+Many optimizers work by gradually moving towards better designs. That works well if designs that are \emph{close} to
+the best one are also \emph{good}: the reward then acts like a slope leading to the optimum. Jones and Forrest (1995)
+proposed to measure this directly: sample designs, compute their reward (``fitness'') and their distance to the
+global optimum, and correlate the two.
+
+\subsection{Distance between layouts}
+With a fixed number of resonators the natural distance is the \emph{swap distance}: the minimum number of swaps that
+turns layout $\mathbf{x}$ into $\mathbf{y}$,
+\begin{equation}
+  d(\mathbf{x}, \mathbf{y}) = \tfrac12 \sum_{k=1}^{100} |x_k - y_k| ,
+\end{equation}
+half the Hamming distance (every swap changes two bits). Two random layouts with 50 resonators differ in about
+25 swaps; with 10 resonators in about 9.
+
+\subsection{Definition}
+For sampled designs $\mathbf{x}^{(i)}$ with fitness $F_i = J(\mathbf{x}^{(i)})$ and distance
+$D_i = d(\mathbf{x}^{(i)}, \mathbf{x}^\ast)$ to the optimum $\mathbf{x}^\ast$:
+\begin{equation}
+  \text{FDC} = \frac{\cov(F, D)}{\sigma_F\, \sigma_D}
+  = \frac{\frac1n \sum_i (F_i - \bar F)(D_i - \bar D)}{\sigma_F\, \sigma_D},
+\end{equation}
+Pearson's correlation of fitness and distance. We use the Spearman version (rank correlation,
+Chapter~\ref{sec:spearman}), which is less sensitive to a few extreme values. When the global optimum is unknown, the
+best design found is used instead.
+
+\subsection{Interpretation (maximization)}
+Jones and Forrest classified problems by the value of FDC (for a reward to be maximized):
+\begin{itemize}
+  \item FDC $\le -0.15$: \emph{straightforward}. Fitness rises as the distance to the optimum falls; searches that
+        follow improvements are led to the optimum.
+  \item $-0.15 <$ FDC $< 0.15$: \emph{difficult}. Distance to the optimum says little about fitness; the landscape
+        gives little guidance.
+  \item FDC $\ge 0.15$: \emph{misleading} (deceptive). Good designs tend to lie \emph{far} from the optimum; searches
+        are led away from it.
+\end{itemize}
+\textbf{Our values.} Single point 2.0 kHz, 10 resonators: $-0.92$ (straightforward, consistent with $R^2 = 0.93$).
+Single point 2.0 kHz, 50 resonators: $+0.05$ (difficult): all SA runs and local searches ended about 0.5 dB below the
+greedy design and far from it (14--22 swaps). Single point 1.2 kHz, 50 resonators: $-0.41$ (guiding, but with
+local optima 13--21 swaps apart).
+
+\subsection{Limitations}
+\begin{itemize}
+  \item It needs the optimum (or a good stand-in). If the best known design is not the true optimum, FDC describes the
+        landscape around the wrong point.
+  \item It is a single number for a whole landscape. Altenberg (1997) constructed problems where FDC predicts the wrong
+        difficulty; it is an indicator, not a verdict.
+  \item It depends on the sample. Jones and Forrest used random designs. We used the end points of SA and local search,
+        i.e.\ good designs only: our FDC asks ``among good designs, are the better ones closer to the best?''. Random
+        layouts are almost all at the same distance from any given design (about $N_A(1 - N_A/100)$ swaps), so they
+        would carry little information here.
+\end{itemize}
+
+\subsection*{References}
+\begin{enumerate}
+  \item T.~Jones, S.~Forrest, ``Fitness distance correlation as a measure of problem difficulty for genetic
+        algorithms,'' in \emph{Proceedings of the 6th International Conference on Genetic Algorithms}, Morgan
+        Kaufmann, 184--192, 1995.
+  \item L.~Altenberg, ``Fitness distance correlation analysis: An instructive counterexample,'' in \emph{Proceedings
+        of the 7th International Conference on Genetic Algorithms}, Morgan Kaufmann, 57--64, 1997.
+  \item K.~M.~Malan, A.~P.~Engelbrecht, ``A survey of techniques for characterising fitness landscapes and some possible
+        ways forward,'' \emph{Information Sciences} 241, 148--163, 2013.
+  \item E.~Pitzer, M.~Affenzeller, ``A comprehensive survey on fitness landscape analysis,'' in \emph{Recent Advances in
+        Intelligent Engineering Systems}, Springer, 161--191, 2012.
+\end{enumerate}
+
+%===============================================================================
+\section{Two further measures used in the difficulty run}\label{sec:more}
+
+\subsection{Local optima}
+We ran 14 local searches (first improvement: try random swaps, accept the first improving one) from random layouts and
+stopped each after 150 consecutive failed swaps. The end points approximate local optima (a true check would test all
+2500 swaps). Two numbers matter: how many \emph{distinct} end points there are, and how much their rewards differ.
+Many distinct optima with nearly the same reward (spread $\lesssim 0.05$ dB) mean a flat plateau: hard to find
+\emph{the} best, but it hardly matters. Distinct optima with clearly different rewards (spread $\gtrsim 0.15$ dB) mean
+a rugged landscape where the starting point and the search strategy matter.
+
+\subsection{Correlation length of a random walk}
+Walk randomly through the design space (one random swap per step) and record $J_0, J_1, \dots$. The autocorrelation
+at lag 1,
+\begin{equation}
+  \rho_1 = \text{corr}(J_s, J_{s+1}),
+\end{equation}
+says how similar the rewards of neighboring designs are. For many landscapes the autocorrelation decays like
+$\rho_s \approx \rho_1^{\,s}$, and the \emph{correlation length} $\ell = -1/\ln \rho_1$ is the number of swaps over which
+rewards stay correlated (Weinberger 1990). Long $\ell$: smooth landscape (neighbors are similar, local search works);
+short $\ell$: rugged. Our values were 4--16 swaps, longest for the 13-point average with 50 resonators (smoothest).
+
+\subsection*{References}
+\begin{enumerate}
+  \item E.~Weinberger, ``Correlated and uncorrelated fitness landscapes and how to tell the difference,''
+        \emph{Biological Cybernetics} 63(5), 325--336, 1990.
+  \item P.~F.~Stadler, ``Landscapes and their correlation functions,'' \emph{Journal of Mathematical Chemistry} 20,
+        1--45, 1996.
+\end{enumerate}
+
+\end{document}
