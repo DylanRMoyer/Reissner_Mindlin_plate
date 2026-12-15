@@ -16,6 +16,108 @@
 \begin{document}
 \maketitle
 
+\section*{Preliminaries: studies, checks and abbreviations}
+These notes quote results from several studies of the project. This section names them and defines every
+abbreviation used later, so the chapters can be read on their own.
+
+\subsection*{The reward}
+\begin{itemize}
+  \item \textbf{Layout} $\mathbf{x} \in \{0,1\}^{100}$: which of the 100 sites (a $10\times10$ grid with 0.1~m spacing on
+        the $1\times1$~m plate) carry a resonator. $N_A = \sum_k x_k$ is the number of resonators (the
+        \emph{occupancy}; 10, 50 or 90 in the studies, i.e.\ 10, 50 or 90~\%).
+  \item $f_r$: resonator tuning frequency (1.2, 2.0 or 3.0~kHz). $\mu$: mass ratio of one resonator to the plate mass of
+        one 0.1~m cell (0.25). $\eta$: plate loss factor (0.04 in the first study, 0.005 in the low-$\eta$ study).
+  \item \textbf{IL}: insertion loss in dB, $10\log_{10}(P_{\text{bare}}/P_{\text{with resonators}})$ of the radiated
+        power; positive means quieter. $\mathrm{IL}_b$: IL in one third-octave band $b$. $\mathrm{IL}_T$: IL over the
+        \emph{target window} $T$ (three third-octave bands around $f_r$).
+  \item $G$: the \emph{guard bands}, the third-octave bands outside $T$ that are watched for harm.
+        $\lambda_h$ (penalty weight, 1) and $\tau$ (tolerance, 1~dB) set the \emph{hinge penalty}
+        $\lambda_h\sum_{b\in G}\max(0,-\mathrm{IL}_b-\tau)$, which is subtracted when a band gets louder by more than
+        $\tau$.
+  \item $J^{(e)} = \mathrm{IL}_T - \lambda_h\sum_{b\in G}\max(0,-\mathrm{IL}_b-\tau)$: the reward for one drive point
+        (excitation point) $e$, in dB (Gap-mechanism notes, Section 5.3). $\Jbar$: its mean over a set of drive points.
+        $N_e$: the number of drive points in that set (16 or 32 originally; 13 after the filter below).
+  \item $r_{\text{nf}} = 1/k_B(f_r)$: near-field radius ($k_B$ = bending wavenumber); 3.2~cm at 1.2~kHz. Drive points
+        closer than $r_{\text{nf}}$ to a site are excluded since 2026-12-07 (the \emph{filter}), because a resonator next
+        to the drive point lowers the input power instead of damping the plate (the \emph{drive-point effect}).
+  \item \textbf{Fast path}: the exact reduced solve of the reward (milliseconds per layout instead of minutes of full
+        FE (finite-element) analysis). \textbf{2$\times$2 decomposition}: split of IL into mass loading vs resonance and
+        input power vs radiated fraction.
+  \item $\sigma$: standard deviation of $J$ over the random layouts of one setup; \textbf{headroom}: (best known $-$
+        median random)$/\sigma$.
+\end{itemize}
+
+\subsection*{The studies}
+\begin{enumerate}
+  \item \textbf{Landscape study} (2026-12-04, $\eta = 0.04$): 10{,}000 random layouts for each
+        tuning $f_r$ (1.2, 2.0, 3.0~kHz) and each occupancy $N_A$ (10, 50, 90), plus single sites, the full lattice, greedy and leave-one-out. Reward drive points: set 1--16 (scoring), 17--32 (second
+        disjoint set), 33--64 (held out). Its pre-registered checks are listed below. Report:
+        \texttt{results/\allowbreak reward\_landscape/\allowbreak REPORT.md}.
+  \item \textbf{Rectified study} (2026-12-07): the same stored data with the corrected (\emph{rectified}) reward:
+        $r_{\text{nf}}$ filter and hinge over $G$ only (previously over $T\cup G$, which counted a bad target band
+        twice).
+  \item \textbf{Single-point study} (2026-12-07): the reward at one fixed drive point (outside $r_{\text{nf}}$), as in
+        most papers. Its \textbf{transfer analysis} asks how much of a design optimized for that point carries over to
+        the other drive points of the plate (Spearman of the single-point reward vs the plate average).
+  \item \textbf{Difficulty run} (2026-12-07): is a setup a useful benchmark for comparing optimizers? Candidates: the
+        single drive point at 1.2 and 2.0~kHz and the \textbf{13-point average} (mean over the 13 filtered drive
+        points) at 1.2~kHz, each at 10 and 50 resonators. Measures: headroom, SA vs greedy, local optima, $R^2$, FDC,
+        correlation length (Chapters~\ref{sec:annealing} and \ref{sec:additivity}--\ref{sec:more}).
+  \item \textbf{Low-$\eta$ study} (overnight 2026-12-07/08, $\eta = 0.005$): the precompute and the analyses above repeated at low
+        modal overlap (sections A1--A3), the fair-budget optimizer comparison (part B: all optimizers get the same
+        number of reward evaluations) and the line-load study (part C). Report:
+        \texttt{results/\allowbreak reward\_landscape\_low\_eta/\allowbreak REPORT.md}.
+\end{enumerate}
+
+\subsection*{The checks of the landscape study}
+All Spearman values are rank correlations over the 10{,}000 random layouts of one $f_r$ and $N_A$
+(Chapter~\ref{sec:spearman}); the threshold to pass is given in brackets.
+\begin{center}
+\begin{tabular}{l p{11.4cm}}
+\textbf{C1} & Spearman($\Jbar_{1\text{--}16}$, $\Jbar_{1\text{--}32}$) ($\ge 0.95$): does adding 16 drive points keep the
+              order? \\
+\textbf{C2} & Spearman($\Jbar_{1\text{--}16}$, $\Jbar_{17\text{--}32}$) ($\ge 0.90$): do two \emph{disjoint} drive-point
+              sets give the same order? \\
+\textbf{C3} & Top-$k$ overlap: of the top 1~\% by $\Jbar_{1\text{--}16}$, at least 75~\% must lie in the top 5~\% by
+              the held-out $\Jbar_{33\text{--}64}$ (low-$\eta$ report: share of the top 20 shared by both sets). \\
+\textbf{O1} & Greedy (O for optimizer): the greedy layout found on points 1--16 must lose at most 1~dB on the held-out
+              points and beat the 99th percentile of random layouts there. \\
+\textbf{D1} & Drive-point effect, global: Spearman(leave-one-out importance of site $k$, $-$distance of $k$ to the
+              nearest drive point) ($\le 0.3$). \\
+\textbf{D2} & Drive-point effect, local: none of the 3 most important sites lies within $r_{\text{nf}}$ of a drive
+              point. \\
+\textbf{D3} & Diagnostic: the best single-site layout gives $\Jbar \le 1$~dB. \\
+\textbf{P}  & Penalty: share of layouts with a nonzero hinge; Spearman($\Jbar$, $\mathrm{IL}_T$) vs
+              Spearman($\Jbar$, $-$penalty) and Kendall $\tau_b$; flags whether the penalty is irrelevant or decides the
+              ranking. \\
+\textbf{R}  & Robustness: Spearman($\Jbar$ default, $\Jbar$ with band edges $\times1.05$, $\times0.95$ or half-width
+              hinge bands) ($\ge 0.95$). \\
+\textbf{I}  & Identities: the 2$\times$2 decomposition adds up (residual $\le 10^{-10}$~dB). \\
+\textbf{V1--V6} & Validation gates of the fast path (vs old precompute, vs full FE, energy balance, rigid-mass limit,
+              identities, mesh).
+\end{tabular}
+\end{center}
+
+\subsection*{Other abbreviations}
+\begin{center}
+\begin{tabular}{l p{11.4cm}}
+SA  & simulated annealing (Chapter~\ref{sec:annealing}) \\
+GA  & genetic algorithm (population-based optimizer: selection, crossover, mutation;
+      Chapter~\ref{sec:genetic}) \\
+RL  & reinforcement learning (the agent that will choose layouts) \\
+FDC & fitness--distance correlation (Chapter~\ref{sec:fdc}) \\
+$R^2$ & coefficient of determination of the additive model (Chapter~\ref{sec:additivity}) \\
+$\ell$ & correlation length of a random walk (Chapter~\ref{sec:more}) \\
+greedy & add, one at a time, the site that raises $J$ most (nested: the 50-site layout contains the 10-site one) \\
+leave-one-out & remove one resonator from a layout and record the drop of $J$ (the \emph{importance} of that site) \\
+local search & improve a complete layout by single swaps until none helps (Chapter~\ref{sec:baselines}) \\
+greedy + local & local search started from the greedy layout (Section~\ref{sec:greedylocal}) \\
+seed & number that starts the random number generator; ``3 seeds'' = 3 independent runs (Section~\ref{sec:seeds}) \\
+seed spread & largest minus smallest final $J$ over the seeds \\
+swap & move one resonator to an empty site (keeps $N_A$ fixed)
+\end{tabular}
+\end{center}
+
 \section*{Why these tools}
 The project optimizes the layout of resonators on a plate: a design is a bit string
 $\mathbf{x} = (x_1,\dots,x_{100}) \in \{0,1\}^{100}$ ($x_k = 1$ if site $k$ carries a resonator), usually with a fixed
@@ -33,6 +135,8 @@ these notes answer parts of that question:
   \item \textbf{Fitness--distance correlation} (Chapter~\ref{sec:fdc}): does the reward improve steadily as a design
         approaches the best one? If yes, the landscape guides a search; if not, it can mislead it.
 \end{itemize}
+Chapter~\ref{sec:baselines} introduces greedy, local search and random seeds, which the later chapters use.
+Chapter~\ref{sec:genetic} explains the genetic algorithm, the other stochastic optimizer of our fair-budget comparison.
 Chapter~\ref{sec:more} briefly covers the two further measures of the difficulty run (local optima, correlation length).
 Each chapter ends with references.
 
@@ -67,6 +171,50 @@ Without ties this simplifies to
   \rho = 1 - \frac{6 \sum_{i=1}^n d_i^2}{n(n^2-1)}, \qquad d_i = \rank(a_i) - \rank(b_i).
   \label{eq:spearman_d}
 \end{equation}
+
+\textbf{Derivation of (\ref{eq:spearman_d}).} Write $u_i = \rank(a_i)$ and $v_i = \rank(b_i)$, with means $\bar u$,
+$\bar v$ and spreads $S_u = \sum_i (u_i-\bar u)^2$, $S_v = \sum_i (v_i - \bar v)^2$.
+
+\emph{Step 1: the ranks have a known mean and spread.} Without ties, $u_1,\dots,u_n$ are the numbers $1,\dots,n$ in
+some order (the same holds for $v$). A sum does not depend on the order, so with $\sum_{m=1}^n m = n(n+1)/2$ (write
+the sum forwards and backwards and add: $n$ columns of $n+1$):
+\begin{equation*}
+  \bar u = \bar v = \frac1n\sum_{m=1}^n m = \frac{n+1}{2}.
+\end{equation*}
+For the spread, expand the square and use $\sum_i u_i = n\bar u$ (definition of the mean) and $\sum_i \bar u^2 = n\bar
+u^2$ (a constant summed $n$ times):
+\begin{align*}
+  S_u &= \sum_i u_i^2 - 2\bar u\sum_i u_i + \sum_i \bar u^2
+       = \sum_i u_i^2 - 2n\bar u^2 + n\bar u^2 = \sum_i u_i^2 - n\bar u^2 .
+\end{align*}
+With $\sum_i u_i^2 = \sum_{m=1}^n m^2 = n(n+1)(2n+1)/6$:
+\begin{equation*}
+  S_u = \frac{n(n+1)(2n+1)}{6} - \frac{n(n+1)^2}{4}
+      = \frac{n(n+1)\bigl[(4n+2) - (3n+3)\bigr]}{12} = \frac{n(n^2-1)}{12} =: S ,
+\end{equation*}
+and $S_v = S$ as well, whatever the data are.
+
+\emph{Step 2: the denominator.} The denominator of Pearson's $r$ of the ranks is $\sqrt{S_u}\sqrt{S_v} = S$.
+
+\emph{Step 3: the numerator in terms of $d_i$.} Because $\bar u = \bar v$, $d_i = (u_i-\bar u) - (v_i-\bar v)$, so
+\begin{equation*}
+  \sum_i d_i^2 = S_u + S_v - 2\sum_i (u_i-\bar u)(v_i-\bar v)
+  \quad\Longrightarrow\quad
+  \sum_i (u_i-\bar u)(v_i-\bar v) = S - \tfrac12 \sum_i d_i^2 .
+\end{equation*}
+
+\emph{Step 4: together.}
+\begin{equation*}
+  \rho = \frac{S - \frac12\sum_i d_i^2}{S} = 1 - \frac{\sum_i d_i^2}{2S} = 1 - \frac{6\sum_i d_i^2}{n(n^2-1)} .
+\end{equation*}
+\emph{Checks.} Identical order: all $d_i = 0$, $\rho = 1$. Reversed order, $v_i = n+1-u_i$: $d_i = 2(u_i - \bar u)$,
+$\sum_i d_i^2 = 4S$, $\rho = -1$. For $n = 5$: $\bar u = 3$, $S = 10$ (directly: $4+1+0+1+4$; or $55 - 5\cdot 9$).
+
+\emph{Why ``without ties''.} Tied values share a mean rank (e.g.\ $1, 2.5, 2.5, 4$). The mean is still $(n+1)/2$, but
+the spread is smaller than $n(n^2-1)/12$ and in general $S_u \ne S_v$, so Step 1 fails and
+(\ref{eq:spearman_d}) is only approximate. The definition $\rho = r(\rank(a),\rank(b))$ stays exact; that is what
+\texttt{scipy.stats.spearmanr} computes. Our rewards are continuous dB values, so ties practically never occur and both
+forms agree.
 \textbf{Interpretation.} $\rho = 1$: identical order; $\rho = -1$: exactly reversed order; $\rho \approx 0$: the order
 under one score says nothing about the order under the other. $\rho$ is unchanged by any monotone transformation of
 $a$ or $b$ (for example dB vs linear power), and outliers cannot dominate it because ranks are bounded.
@@ -116,16 +264,96 @@ correlation of Chapter~\ref{sec:fdc}.
 \end{enumerate}
 
 %===============================================================================
+\section{Greedy, local search and random seeds}\label{sec:baselines}
+
+\subsection{Two ways to search}
+A \emph{constructive} method builds one design from nothing, piece by piece. An \emph{improvement} method starts from a
+complete design and changes it. Greedy is constructive; local search, simulated annealing and the genetic algorithm are
+improvement methods.
+
+\subsection{Greedy}
+Start from the empty plate. Try every empty site, keep the one that gives the highest $J$, and repeat until $N_A$
+resonators are placed. With $j$ resonators placed there are $100 - j$ empty sites to try, so 50 resonators cost
+\begin{equation*}
+  \sum_{j=0}^{49} (100 - j) = 5000 - 1225 = 3775 \quad\text{evaluations.}
+\end{equation*}
+Greedy has two limits. It never revises a choice: a site that was best as the third resonator stays, even if it is a poor
+choice next to the other 49. And it has no complete layout until the last resonator is placed (evaluation 3725 at the
+earliest).
+
+\subsection{Local search}
+Start from a complete layout, make a small change (a \emph{move}), keep it if the reward improves, repeat. This is also
+called hill climbing. With a fixed number of resonators our move is a \emph{swap}: one occupied site becomes empty and one
+empty site becomes occupied. All layouts one swap away form the \emph{neighborhood}; with $N_A = 50$ it has
+$50 \times 50 = 2500$ members. ``Local'' means that the search only ever looks at this neighborhood, not at the whole
+design space. It ends at a \emph{local optimum}: a layout better than all its neighbors, but possibly much worse than the
+best layout overall (the \emph{global} optimum).
+
+\textbf{Our version} is \emph{first improvement}: try random swaps and accept the first one that improves $J$. Checking all
+2500 neighbors would be expensive, so it stops after 150 failed swaps in a row (the \emph{patience}). The end point is
+therefore only an approximate local optimum: if 1~\% of the neighbors were still better, all 150 tries would miss them with
+probability $0.99^{150} \approx 22~\%$.
+
+\textbf{Local search with restarts.} When one search stops, start the next from a new random layout, until the budget is
+used up. The best layout over all searches counts.
+
+\subsection{Greedy vs greedy + local search}\label{sec:greedylocal}
+\emph{Greedy} stops when the last resonator is placed. \emph{Greedy + local search} uses that layout as the starting point
+of a local search, whose swaps can revise the early choices greedy could not. The result can never be worse than greedy
+alone.
+
+In our fair-budget comparison (4000 evaluations, 50 resonators) the local search hardly had a chance: greedy used 3775
+evaluations and left 225, fewer than a tenth of the 2500 neighbors. It improved the greedy layout by less than 0.001~dB in
+the four setups with $\eta = 0.005$, and by 0.02~dB in the two with $\eta = 0.04$. The ``greedy + local'' values of
+Chapter~\ref{sec:genetic} are therefore practically pure greedy. Whether local search helps with more evaluations is open.
+
+\subsection{Random seeds and seed spread}\label{sec:seeds}
+All our methods except greedy make random choices: the starting layouts, the proposed swaps, the accepted deteriorations,
+the parents. A computer draws these from a random number generator, which is started with an integer, the \emph{seed}.
+\begin{itemize}
+  \item \textbf{Same seed}: the same random choices, hence exactly the same run. This makes results reproducible.
+  \item \textbf{Different seed}: an independent run of the same algorithm on the same problem, with another result.
+\end{itemize}
+``3 seeds'' therefore means: the algorithm was run 3 times, independently. The seed is not a setting to optimize; it only
+stands for chance. One run could be lucky, so algorithms are compared by their mean over several seeds.
+
+The \textbf{seed spread} says how much the result depends on this chance. In these notes it is the largest minus the
+smallest final $J$ over the seeds. With $n$ seeds and final values $J_1, \dots, J_n$ (mean $\bar J$), two related measures
+are the standard deviation $s$ and the standard error of the mean, SE:
+\begin{equation*}
+  s = \sqrt{\frac{1}{n-1}\sum_{i=1}^n (J_i - \bar J)^2}, \qquad \mathrm{SE} = \frac{s}{\sqrt n} .
+\end{equation*}
+$s$ describes how much single runs scatter. SE describes how uncertain the \emph{mean} is, and it shrinks with more seeds:
+10 seeds instead of 3 reduce it by a factor $\sqrt{10/3} \approx 1.8$.
+
+\textbf{Example} ($\eta = 0.005$, drive point near the old shaker, 1.2~kHz, 4000 evaluations):
+\begin{center}
+\begin{tabular}{l|rrr|rrrr}
+ & seed 1 & seed 2 & seed 3 & mean & spread & $s$ & SE\\\hline
+SA & $-2.60$ & $-3.34$ & $-2.92$ & $-2.95$ & 0.74 & 0.37 & 0.21\\
+GA & $-3.18$ & $-3.22$ & $-2.64$ & $-3.01$ & 0.58 & 0.32 & 0.19
+\end{tabular}
+\end{center}
+SA is better by 0.06~dB on average, but both means are uncertain by about 0.2~dB. These runs do not show which of the two
+is better here. This is the reason for difficulty criterion~(5) of the project, that algorithms should differ by more than
+the seed spread.
+
+\textbf{Not to be confused with $\sigma$}, the standard deviation of $J$ over \emph{random layouts}. $\sigma$ describes the
+landscape; the seed spread describes an algorithm on that landscape.
+
+\subsection*{References}
+\begin{enumerate}
+  \item H.~H.~Hoos, T.~St\"utzle, \emph{Stochastic Local Search: Foundations and Applications}, Morgan Kaufmann, 2004
+        (local search, restarts, and how to compare randomized algorithms).
+\end{enumerate}
+
+%===============================================================================
 \section{Simulated annealing}\label{sec:annealing}
 
 \subsection{The problem: local search gets stuck}
-The simplest search is \emph{local search} (hill climbing): start from a design, try a small change (a
-\emph{move}), keep it if the reward improves, repeat. With a fixed number of resonators our move is a \emph{swap}: one
-occupied site becomes empty and one empty site becomes occupied. The set of all designs one swap away is the
-\emph{neighborhood}; with $N_A = 50$ it has $50 \times 50 = 2500$ members. Local search stops at a \emph{local optimum}:
-a design better than all its neighbors but possibly much worse than the best design overall (the \emph{global}
-optimum). Simulated annealing (SA) is local search that sometimes accepts worse designs, which lets it climb out of
-local optima.
+Local search (Chapter~\ref{sec:baselines}) accepts only improvements, so it stops at the first local optimum it reaches.
+Simulated annealing (SA) is local search that sometimes accepts worse designs, which lets it climb out of local optima. It
+uses the same move, one random swap.
 
 \subsection{The Metropolis acceptance rule}
 At each step SA proposes a random neighbor $\mathbf{x}'$ of the current design $\mathbf{x}$ and computes
@@ -185,6 +413,163 @@ starting layouts. Example: single drive point, 1.2 kHz, 50 resonators: $\sigma =
   \item B.~Hajek, ``Cooling schedules for optimal annealing,'' \emph{Mathematics of Operations Research} 13(2),
         311--329, 1988.
   \item E.~Aarts, J.~Korst, \emph{Simulated Annealing and Boltzmann Machines}, Wiley, 1989 (textbook).
+\end{enumerate}
+
+%===============================================================================
+\section{Genetic algorithms}\label{sec:genetic}
+
+\subsection{The idea: search with a population}
+Local search and SA move one design at a time. A genetic algorithm (GA) keeps a whole \emph{population} of designs and
+builds new ones by combining good ones. The hope is that different designs have found different good parts (for example
+a good arrangement near the drive point and a good one near an edge), and that a combination inherits both. One round,
+a \emph{generation}, consists of:
+\begin{enumerate}
+  \item \textbf{Selection}: pick parents from the population, better designs more often.
+  \item \textbf{Crossover}: build a child from two parents.
+  \item \textbf{Mutation}: change the child slightly at random.
+  \item \textbf{Replacement}: the children form the next population; a few of the best old designs (the
+        \emph{elites}) are kept unchanged.
+\end{enumerate}
+The vocabulary is biological: \emph{fitness} is the reward $J$, an \emph{individual} is a layout $\mathbf{x}$.
+
+\subsection{Selection: the tournament}
+We draw $k = 3$ different layouts at random from the population of $N_{\text{pop}} = 40$ and take the best of them as a
+parent; a second, independent tournament gives the other parent. Number the population by rank, $r = 1$ for the best
+(here the best has rank 1, unlike in Chapter~\ref{sec:spearman}). Layout $r$ wins if it is drawn and the other two come
+from the $N_{\text{pop}} - r$ worse ones, so
+\begin{equation}
+  p_r = \binom{N_{\text{pop}} - r}{k-1} \Big/ \binom{N_{\text{pop}}}{k} .
+  \label{eq:tournament}
+\end{equation}
+For the best layout $p_1 = k/N_{\text{pop}} = 7.5~\%$, compared with $1/40 = 2.5~\%$ without selection. The better half
+of the population supplies 88~\% of the parents; the two worst layouts never win. Only the order of the rewards
+matters, not their size, so one outlier cannot take over because of its value.
+
+A larger $k$ means stronger \emph{selection pressure}: faster progress, but the population becomes uniform sooner. With
+selection alone (no crossover or mutation), copies of the best layout fill the population after roughly
+$(\ln N_{\text{pop}} + \ln\ln N_{\text{pop}})/\ln k \approx 4.5$ generations (Goldberg and Deb 1991). Crossover and
+mutation have to supply new designs against this.
+
+\subsection{Crossover with a fixed number of resonators}
+The textbook crossover cuts two bit strings at the same position and exchanges the tails. The child then generally has
+the wrong number of resonators. Ours works on the sets of occupied sites instead:
+\begin{enumerate}
+  \item every site occupied in \emph{both} parents is occupied in the child;
+  \item every site empty in both parents stays empty;
+  \item the remaining resonators are placed at random on the sites that only one parent occupies.
+\end{enumerate}
+\textbf{Example} (8 sites, $N_A = 4$). Parent $A$ occupies $\{1,2,3,4\}$, parent $B$ occupies $\{3,4,5,6\}$. Common:
+$\{3,4\}$. Occupied in one parent only: $\{1,2,5,6\}$. The child takes $\{3,4\}$ plus two random sites of these four,
+for example $\{2,3,4,5\}$. Sites 7 and 8 stay empty.
+
+\textbf{Where the child lies.} Let $d$ be the swap distance of the parents (the number of swaps that turns one into the
+other; Chapter~\ref{sec:fdc}). Then $d$ sites belong only to $A$ and $d$ only to $B$, and the child gets $d$ of these
+$2d$. If $c$ of them come from $A$, the child is $d - c$ swaps from $A$ and $c$ swaps from $B$. The two distances add up
+to $d$: the child lies \emph{between} its parents, on average halfway. Two consequences:
+\begin{itemize}
+  \item \textbf{The step size adapts by itself.} Two random layouts with 50 resonators are about 25 swaps apart, so
+        early children jump about 12 swaps from each parent. As the population becomes similar, the steps shrink. SA
+        and local search always move by one swap.
+  \item \textbf{Crossover alone does not improve the average.} If $J$ were exactly additive,
+        $J = b + \sum_k w_k x_k$ (Chapter~\ref{sec:additivity}), each site of step 3 would be taken with probability
+        $\tfrac12$, so the expected reward of the child is the mean of its parents,
+        $\tfrac12\,[J(\mathbf{x}_A) + J(\mathbf{x}_B)]$. Crossover produces children scattered around this mean;
+        selection then keeps the lucky ones. With strong interactions even the mean can drop, because sites that worked
+        together in one parent are separated.
+\end{itemize}
+
+\subsection{Mutation, elites and diversity}
+\textbf{Mutation.} With probability 0.5 the child gets one random swap. This is essential: crossover never occupies a
+site that is empty in both parents. If a site is empty in the whole population, only mutation can bring it back.
+
+\textbf{Elites.} The 2 best layouts are copied unchanged (without a new evaluation), so the best value in the population
+never decreases.
+
+\textbf{Premature convergence.} If the population becomes nearly uniform too early, crossover returns almost the same
+layout and the GA is reduced to one-swap mutations around one design, i.e.\ a slow local search. This is the GA's
+version of getting stuck. Remedies: a larger population, a smaller $k$, more mutation, or a restart with new random
+layouts.
+
+\subsection{Replacement: what happens to the children}
+Each crossover gives \emph{one} child. (Many textbook GAs make two, the second one from the leftover sites.) One
+generation of our GA runs as follows:
+\begin{enumerate}
+  \item Copy the 2 elites into the new population.
+  \item Make 38 children, one at a time: two tournaments give two parents, crossover gives one child, mutation follows
+        with probability 0.5, and the child is evaluated.
+  \item The 2 elites and the 38 children become the new population of 40. The other 38 old layouts are discarded.
+\end{enumerate}
+Parents are not used up: all 76 parent picks of a generation are drawn from the full old population, so a good layout
+can be a parent many times and a poor one perhaps never. Children become parents only in the next generation.
+
+Two consequences:
+\begin{itemize}
+  \item \textbf{A child does not have to beat its parents.} It enters the population even if it is worse. Selection acts
+        one generation later, when a poor child rarely wins a tournament.
+  \item \textbf{Good layouts can be lost.} The third-best layout is discarded even if all 38 children are worse; it lives
+        on only through the sites its children inherited. The elites protect only the top 2.
+\end{itemize}
+
+\textbf{Alternatives} (not used here):
+\begin{itemize}
+  \item \emph{Plus selection}, $(\mu+\lambda)$: the $\lambda$ children are added to the $\mu$ old layouts, and the best
+        $\mu$ of all $\mu+\lambda$ survive. (This $\mu$ is the population size, not the mass ratio.) No good layout is
+        lost, but the population becomes uniform sooner.
+  \item \emph{Steady state}: children are made one or two at a time, each typically replacing the worst layout.
+\end{itemize}
+Which scheme suits our problem best is untested.
+
+\subsection{Our implementation (fair-budget comparison)}
+\begin{center}
+\begin{tabular}{l l}
+population $N_{\text{pop}}$ & 40, random layouts at the start\\
+tournament size $k$ & 3\\
+elites & 2\\
+mutation & one random swap with probability 0.5\\
+budget & 4000 reward evaluations\\
+generations & $(4000 - 40)/38 \approx 104$ (38 new children each)
+\end{tabular}
+\end{center}
+The run ends only when the budget is used up; there is no test for convergence. Children are evaluated even if they
+equal an earlier layout: the same layout can win both tournaments (probability $\sum_r p_r^2 \approx 4.6~\%$), and
+without a mutation its child is an exact copy that still costs an evaluation.
+
+\subsection{Our results}
+Mean best $J$ in dB over 3 seeds (Section~\ref{sec:seeds}; greedy + local: one run) for 50 resonators and one drive point, after 4000
+evaluations each. ``Center'' and ``shaker'' are the drive points near the plate center and near the old shaker position;
+``local'' is local search with restarts. Best value per row in bold.
+\begin{center}
+\begin{tabular}{l|rrrrr}
+setup & random search & greedy + local & local & SA & GA\\\hline
+$\eta = 0.005$, center, 1.2 kHz & $-5.65$ & $-2.41$ & $-2.11$ & $\mathbf{-1.82}$ & $-2.64$\\
+$\eta = 0.005$, shaker, 1.2 kHz & $-4.29$ & $\mathbf{-2.95}$ & $-3.13$ & $\mathbf{-2.95}$ & $-3.01$\\
+$\eta = 0.005$, center, 2.0 kHz & $-1.17$ & $\mathbf{+1.35}$ & $+0.54$ & $+0.32$ & $+0.59$\\
+$\eta = 0.005$, shaker, 2.0 kHz & $+2.33$ & $\mathbf{+3.45}$ & $+3.44$ & $+3.42$ & $+3.33$\\
+$\eta = 0.04$, center, 1.2 kHz & $-4.94$ & $-2.57$ & $\mathbf{-2.53}$ & $-2.62$ & $-2.87$\\
+$\eta = 0.04$, shaker, 1.2 kHz & $-3.65$ & $-2.24$ & $-2.16$ & $\mathbf{-1.93}$ & $-2.28$
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The GA beats random search in every setup, by 1.0--3.0~dB: selection and recombination do find structure.
+  \item It is never the best, and in four of six setups it is the weakest of the four methods other than random search.
+  \item This does \emph{not} show that GAs are unsuitable here. The settings were not tuned, there were only 3 seeds, and
+        the GA's seed spread (up to 0.9~dB) is as large as many of the differences in the table.
+  \item We have not checked \emph{why} it falls behind. Two candidates: the population converged too early, or it was
+        still improving when the budget ran out. The first calls for more diversity, the second for a smaller
+        population or stronger selection. The best-so-far curves and the diversity of the population (mean swap distance
+        between its members) would separate them.
+\end{itemize}
+
+\subsection*{References}
+\begin{enumerate}
+  \item J.~H.~Holland, \emph{Adaptation in Natural and Artificial Systems}, University of Michigan Press, 1975.
+  \item D.~E.~Goldberg, \emph{Genetic Algorithms in Search, Optimization, and Machine Learning}, Addison-Wesley, 1989.
+  \item D.~E.~Goldberg, K.~Deb, ``A comparative analysis of selection schemes used in genetic algorithms,'' in
+        \emph{Foundations of Genetic Algorithms} (G.~Rawlins, ed.), Morgan Kaufmann, 69--93, 1991.
+  \item N.~J.~Radcliffe, ``Forma analysis and random respectful recombination,'' in \emph{Proceedings of the 4th
+        International Conference on Genetic Algorithms}, Morgan Kaufmann, 222--229, 1991 (crossover that keeps what the
+        parents share).
+  \item A.~E.~Eiben, J.~E.~Smith, \emph{Introduction to Evolutionary Computing}, 2nd ed., Springer, 2015 (textbook).
 \end{enumerate}
 
 %===============================================================================
